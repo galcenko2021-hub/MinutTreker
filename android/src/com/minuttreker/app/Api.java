@@ -1,0 +1,57 @@
+package com.minuttreker.app;
+
+import android.net.Uri;
+import android.webkit.WebResourceResponse;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+/** /api/v1/... внутри приложения — тот же API, что отдаёт веб-сервер на ПК, поэтому common.js не меняется. */
+final class Api {
+    private Api() {}
+
+    static WebResourceResponse handle(Backend b, String method, Uri uri) {
+        String route = uri.getPath() == null ? "" : uri.getPath().substring("/api/v1/".length());
+        try {
+            switch (method + " " + route) {
+                case "GET stats":
+                    return json(200, b.stats(uri.getQueryParameter("period"), uri.getQueryParameter("date")));
+                case "GET status":
+                    return json(200, b.status());
+                case "GET login/status":
+                    return json(200, b.login.snapshot());
+                case "POST login/start":
+                    b.login.start();
+                    return json(200, b.login.snapshot());
+                case "POST login/cancel":
+                    b.login.cancel();
+                    return json(200, "{\"ok\":true}");
+                case "POST logout":
+                    b.logout();
+                    return json(200, "{\"ok\":true}");
+                case "POST sync":
+                    return json(200, "{\"started\":" + b.sync() + "}");
+                case "POST phone-access":
+                    b.openPhoneAccess();
+                    return json(200, "{\"ok\":true}");
+                case "POST app-info":
+                    b.openAppInfo();
+                    return json(200, "{\"ok\":true}");
+                default:
+                    return json(404, "{\"error\":\"not found\"}");
+            }
+        } catch (Throwable e) {  // и Error тоже: иначе падает всё приложение
+            CrashLog.record("Ошибка API " + route, e);
+            return json(500, "{\"error\":\"internal error\"}");
+        }
+    }
+
+    static WebResourceResponse json(int status, String body) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "no-store");
+        return new WebResourceResponse("application/json", "utf-8", status, status == 200 ? "OK" : "Error", headers,
+                new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+    }
+}
