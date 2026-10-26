@@ -39,6 +39,16 @@ final class Api {
                 case "POST app-info":
                     b.openAppInfo();
                     return json(200, "{\"ok\":true}");
+                // Тело POST в WebView недоступно, поэтому вкл/выкл — разными адресами.
+                case "POST phone-sound/on":
+                    b.setSoundEnabled(true);
+                    return json(200, "{\"ok\":true}");
+                case "POST phone-sound/off":
+                    b.setSoundEnabled(false);
+                    return json(200, "{\"ok\":true}");
+                case "POST battery":
+                    b.openBatterySettings();
+                    return json(200, "{\"ok\":true}");
                 default:
                     return json(404, "{\"error\":\"not found\"}");
             }

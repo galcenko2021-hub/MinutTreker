@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -81,7 +83,22 @@ public final class MainActivity extends Activity {
         } catch (Throwable e) {
             CrashLog.record("Планирование фоновой загрузки", e);
         }
+        startSoundWatch();
         showPreviousErrors();
+    }
+
+    /** Учёт по звуку работает, пока открыта служба с уведомлением; на Android 13+ спрашиваем право на уведомления. */
+    private void startSoundWatch() {
+        if (!backend.soundEnabled()) return;
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
+        try {
+            MusicWatch.start(this);
+        } catch (Throwable e) {
+            CrashLog.record("Запуск учёта по звуку", e);
+        }
     }
 
     /** Если в прошлый раз что-то сломалось — показываем текст ошибки, чтобы его можно было скопировать и прислать. */

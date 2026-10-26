@@ -199,6 +199,7 @@ class Backend:
         try:
             account.sync_history(self.storage)
             self.storage.purge_browser_segments(time.time() - BROWSER_KEEP_S)
+            self.storage.checkpoint()  # загруженное сразу в основной файл базы
             self.sync_error = ""
         except account.NotLoggedIn:
             self.sync_error = ""

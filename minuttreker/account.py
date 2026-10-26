@@ -39,6 +39,7 @@ OAUTH_URL = "https://oauth.yandex.ru"
 SCOPE = "music:content music:read"
 DEVICE_NAME = "MinutTreker"
 REFRESH_BEFORE_S = 14 * 24 * 3600
+HTTP_TIMEOUT = 30
 DEFAULT_ACCOUNT_NAME = "аккаунт Яндекса"
 
 
@@ -239,7 +240,8 @@ def sync_history(storage: Storage) -> SyncResult:
         settings["yandex_uid"] = uid
         config.save_settings(settings)
     storage.account_uid = uid
-    raw = client.request.get(f"{client.base_url}/music-history", {"fullModelsCount": 500})
+    # История весит около 2 МБ: стандартных 5 секунд библиотеки через VPN/прокси не хватает.
+    raw = client.request.get(f"{client.base_url}/music-history", {"fullModelsCount": 500}, timeout=HTTP_TIMEOUT)
     # Последний ответ храним для диагностики формата (токена в нём нет).
     (config.DATA_DIR / "last_history.json").write_text(
         json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8"
@@ -279,7 +281,7 @@ def sync_history(storage: Storage) -> SyncResult:
 
     refs = list(missing)
     for i in range(0, len(refs), 100):
-        by_id = {str(t.id): t for t in client.tracks(refs[i:i + 100]) or []}
+        by_id = {str(t.id): t for t in client.tracks(refs[i:i + 100], timeout=HTTP_TIMEOUT) or []}
         for ref in refs[i:i + 100]:
             track = by_id.get(ref.split(":")[0])
             for row in missing[ref]:

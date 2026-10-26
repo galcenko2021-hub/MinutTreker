@@ -1,6 +1,7 @@
 """Тесты подсчёта минут: python -m unittest discover tests"""
 
 import json
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -77,11 +78,12 @@ class AccountMergeTest(TempStorage):
         day = self.storage.period_stats("day", date(2026, 10, 20), today=date(2026, 10, 24))
         self.assertAlmostEqual(day.pc_s, 198)
         self.assertAlmostEqual(day.account_s, 180)
-        self.assertEqual(day.plays, 3)
+        self.assertEqual(day.plays, 2)  # треки из истории аккаунта в число не входят
 
         week = self.storage.period_stats("week", date(2026, 10, 22), today=date(2026, 10, 24))
         self.assertEqual(len(week.buckets), 7)
-        self.assertAlmostEqual(week.total_s, 198 + 180 + 200)
+        self.assertAlmostEqual(week.total_s, 198)  # «Всего» — только точные минуты
+        self.assertAlmostEqual(week.account_s, 180 + 200)  # история — отдельно
         self.assertAlmostEqual(week.buckets[1].pc_s + week.buckets[1].account_s, 198 + 180)  # вт
         self.assertAlmostEqual(week.buckets[2].account_s, 200)  # ср
         self.assertEqual(week.days_elapsed, 6)  # пн 19 – сб 24
@@ -144,6 +146,33 @@ class CoversTest(TempStorage):
         self.assertEqual(st.top_tracks[0].cover, "avatars.yandex.net/a/%%")  # обложка дописалась
         covers = {a.name: a.cover for a in st.top_artists}
         self.assertEqual(covers, {"Artist 1": "avatars.yandex.net/photo/%%", "Artist 2": ""})  # фото важнее
+
+
+class DurabilityTest(TempStorage):
+    def test_data_survives_lost_wal(self):
+        # 26.10.2026 пропал файл журнала minuttreker.db-wal, а с ним — всё, что не попало в основной файл.
+        seg, _ = self.storage.begin_segment(T0, "Song A", "Artist 1", "")
+        self.storage.extend_segment(seg, T0 + 120)
+        self.storage.checkpoint()
+        copy = Path(self.tmp.name) / "only-main-file.db"
+        shutil.copy(Path(self.tmp.name) / "t.db", copy)  # только основной файл, без -wal
+        conn = sqlite3.connect(copy)
+        try:
+            rows = conn.execute("SELECT count(*) FROM pc_segments").fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(rows, 1)
+
+    def test_daily_backup_keeps_last_copies(self):
+        folder = Path(self.tmp.name) / "backups"
+        folder.mkdir()
+        for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
+            (folder / f"minuttreker-{day}.db").write_bytes(b"old")
+        made = self.storage.backup(folder, keep=2)
+        self.assertIsNotNone(made)
+        self.assertIsNone(self.storage.backup(folder, keep=2))  # второй раз за день — не копирует
+        self.assertEqual(sorted(p.name for p in folder.glob("*.db")),
+                         ["minuttreker-2026-10-03.db", made.name])
 
 
 class MigrationTest(unittest.TestCase):
@@ -214,7 +243,7 @@ class FakeClient(Client):
 
     @property
     def request(self):
-        return mock.Mock(get=lambda url, params: RAW_HISTORY)
+        return mock.Mock(get=lambda url, params, **kw: RAW_HISTORY)
 
     def tracks(self, ids, *args, **kwargs):
         assert ids == ["2:55"], ids

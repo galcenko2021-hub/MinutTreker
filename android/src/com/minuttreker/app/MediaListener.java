@@ -21,6 +21,8 @@ import java.util.List;
 public final class MediaListener extends NotificationListenerService {
     private static final String YANDEX_MUSIC = "ru.yandex.music";
     private static final long FLUSH_MS = 15_000;  // как часто сохранять растущий отрезок
+    /** Доступ к уведомлениям есть и сервис подключён — учёт по звуку (MusicWatch) тогда молчит. */
+    static volatile boolean connected;
 
     private MediaSessionManager sessions;
     private Backend backend;
@@ -58,6 +60,7 @@ public final class MediaListener extends NotificationListenerService {
         CrashLog.install(this);
         backend = Backend.get(this);
         handler = new Handler(Looper.getMainLooper());
+        connected = true;
         sessions = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, MediaListener.class);
         try {
@@ -70,6 +73,7 @@ public final class MediaListener extends NotificationListenerService {
 
     @Override
     public void onListenerDisconnected() {
+        connected = false;
         if (sessions != null) sessions.removeOnActiveSessionsChangedListener(onSessions);
         detach();
         backend.recorder.reset(Backend.now());

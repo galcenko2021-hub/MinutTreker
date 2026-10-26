@@ -36,6 +36,7 @@ public final class StatsCheck {
             public List<Stats.Segment> segments(double t0, double t1) {
                 List<Stats.Segment> out = new ArrayList<>();
                 for (Stats.Segment s : segs) if (s.end > t0 && s.start < t1) out.add(s);
+                out.sort((a, b) -> Double.compare(a.start, b.start));  // как Db: ORDER BY start_ts
                 return out;
             }
 

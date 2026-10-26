@@ -163,9 +163,12 @@ final class Stats {
                 Day day = days.computeIfAbsent(d, k -> new Day());
                 day.pc += chunk;
                 day.hours[dt.getHour()] += chunk;
-                playSecs.merge(d + "\u0001" + seg.playId, chunk, Double::sum);
-                exactTitles.computeIfAbsent(d, k -> new HashSet<>()).add(norm(seg.title));
-                if (tracks != null) tracks.merge(seg.title + "\u0001" + seg.artist, chunk, Double::sum);
+                // Без названия — учёт по звуку («играла музыка»): только время, без трека.
+                if (!seg.title.isEmpty()) {
+                    playSecs.merge(d + "\u0001" + seg.playId, chunk, Double::sum);
+                    exactTitles.computeIfAbsent(d, k -> new HashSet<>()).add(norm(seg.title));
+                    if (tracks != null) tracks.merge(seg.title + "\u0001" + seg.artist, chunk, Double::sum);
+                }
                 s += chunk;
             }
         }
@@ -174,12 +177,12 @@ final class Stats {
                 days.get(LocalDate.parse(e.getKey().substring(0, e.getKey().indexOf('\u0001')))).plays++;
             }
         }
+        // История аккаунта — отдельная оценка: во «Всего» и в число треков не входит.
         for (Play p : src.plays(start, end)) {
             Set<String> exact = exactTitles.get(p.day);
             if (exact != null && exact.contains(norm(p.title))) continue;  // уже посчитан точно
             Day day = days.computeIfAbsent(p.day, k -> new Day());
             day.acc += p.durationS;
-            day.plays++;
             if (tracks != null) tracks.merge(p.title + "\u0001" + p.artist, p.durationS, Double::sum);
         }
         return days;
@@ -231,7 +234,7 @@ final class Stats {
 
         LocalDate[] pb = bounds(period, shift(period, anchor, -1));
         double prevTotal = 0;
-        for (Day d : collect(src, pb[0], pb[1], zone, null).values()) prevTotal += d.pc + d.acc;
+        for (Day d : collect(src, pb[0], pb[1], zone, null).values()) prevTotal += d.pc;  // только точные
         LocalDate tomorrow = today.plusDays(1);
         long elapsed = Math.max(1, ChronoUnit.DAYS.between(start, end.isBefore(tomorrow) ? end : tomorrow));
         LocalDate next = shift(period, anchor, 1);
@@ -291,7 +294,7 @@ final class Stats {
 
     static double dayTotal(Source src, LocalDate day, ZoneId zone) {
         Day d = collect(src, day, day.plusDays(1), zone, null).get(day);
-        return d == null ? 0 : d.pc + d.acc;
+        return d == null ? 0 : d.pc;  // точные минуты; история аккаунта — отдельно
     }
 
     /** avatars.yandex.net/...%% → https-ссылка на картинку 200×200. */

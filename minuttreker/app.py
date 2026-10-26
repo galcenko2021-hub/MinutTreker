@@ -22,6 +22,7 @@ from .window import open_app_window
 log = logging.getLogger(__name__)
 INSTANCE_NAME = f"MinutTreker-{getpass.getuser()}"
 BROWSER_SYNC_S = 5 * 60
+CHECKPOINT_S = 5 * 60
 
 
 class _Bridge(QObject):
@@ -33,6 +34,7 @@ class App:
         self.qapp = QApplication.instance()
         self.settings = config.load_settings()
         self.storage = Storage(config.DB_PATH)
+        self._last_checkpoint = 0.0
         self.backend = Backend(self.storage)
         self.web = WebServer(self.backend)
         self.backend.web = self.web
@@ -109,6 +111,19 @@ class App:
         self.autostart_action.blockSignals(True)
         self.autostart_action.setChecked(autostart.is_enabled())
         self.autostart_action.blockSignals(False)
+        self._protect_data()
+
+    def _protect_data(self) -> None:
+        """Каждые 5 минут переносит журнал в основной файл базы и раз в день делает её копию."""
+        if time.time() - self._last_checkpoint < CHECKPOINT_S:
+            return
+        self._last_checkpoint = time.time()
+        try:
+            self.storage.checkpoint()
+            if self.storage.backup(config.BACKUP_DIR):
+                log.info("Резервная копия базы сохранена в %s", config.BACKUP_DIR)
+        except Exception:
+            log.exception("Не удалось сохранить базу на диск или сделать копию")
 
     def _on_tracker_change(self, np: NowPlaying) -> None:
         self.backend.set_now(np)  # поток трекера

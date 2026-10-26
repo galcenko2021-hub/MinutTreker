@@ -22,7 +22,7 @@ JAVA_HOME = Path(os.environ.get("JAVA_HOME") or r"C:\Program Files\Android\openj
 BUILD = Path(os.environ["LOCALAPPDATA"]) / "MinutTrekerBuild"
 # Ключ подписи: обновления ставятся поверх, только если подписаны тем же ключом — не терять.
 KEYSTORE_DIR = HERE / "keystore"
-VERSION_CODE, VERSION_NAME = 4, "1.3"
+VERSION_CODE, VERSION_NAME = 5, "1.4"
 OUT = ROOT / "dist" / "MinutTreker-Android.apk"
 
 JAVA = JAVA_HOME / "bin" / "java.exe"

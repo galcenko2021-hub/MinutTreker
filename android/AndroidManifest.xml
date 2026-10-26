@@ -5,8 +5,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Фоновая загрузка ждёт интернета: Android 14+ требует это разрешение для такого условия -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Фоновая загрузка истории переживает перезагрузку телефона -->
+    <!-- Фоновая загрузка истории и учёт по звуку переживают перезагрузку телефона -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Учёт по звуку: служба с постоянным уведомлением -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Кнопка «Разрешить работу в фоне»: окно системы «не ограничивать батарею» -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"
@@ -41,5 +47,23 @@
             android:name=".SyncJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Учёт по звуку: проверяет, играет ли на телефоне музыка -->
+        <service
+            android:name=".MusicWatch"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Подсчёт времени, пока на устройстве играет музыка" />
+        </service>
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -52,7 +52,8 @@ def main() -> int:
         for _ in range(random.randint(0, 3)):
             t = datetime(d.year, d.month, d.day, random.randint(0, 23), random.randint(0, 59)).timestamp()
             for _ in range(random.randint(1, 6)):
-                title, artist = random.choice(POOL)
+                # Каждый пятый отрезок — без названия, как учёт по звуку на телефоне.
+                title, artist = random.choice(POOL) if random.random() > 0.2 else ("", "")
                 dur = random.choice([10, 25, 31, 150, 240, 3700])  # короткие, обычные и через границу часа
                 seg, play = st.begin_segment(t, title, artist, "")
                 st.extend_segment(seg, t + dur)
@@ -91,7 +92,11 @@ def main() -> int:
 
     problems = []
     for (p, a, _), exp, got in zip(queries, expected, out):
-        problems += [f"{p} {a}: {m}" for m in close(exp, json.loads(got))]
+        diff = close(exp, json.loads(got))
+        problems += [f"{p} {a}: {m}" for m in diff]
+        if diff:  # для разбора: топ треков в обеих версиях
+            print(f"{p} {a} Python:", [(t["name"], round(t["min"], 3)) for t in exp["tracks"]])
+            print(f"{p} {a} Java:  ", [(t["name"], round(t["min"], 3)) for t in json.loads(got)["tracks"]])
     norm_java = out[-1].split("\t", 1)[1]
     if norm_java != _norm("Кино [Live] — Группа крови (Remix)"):
         problems.append(f"norm: {norm_java!r}")

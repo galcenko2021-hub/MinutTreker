@@ -121,7 +121,7 @@ python -m venv .venv
 ## Данные
 
 `%LOCALAPPDATA%\MinutTreker\`: `minuttreker.db` (SQLite), `settings.json`, `minuttreker.log`,
-`last_history.json` (последний ответ API истории, для диагностики).
+`last_history.json` (последний ответ API истории, для диагностики), `backups/` (копия базы раз в день, последние 7).
 
 ## Тесты
 

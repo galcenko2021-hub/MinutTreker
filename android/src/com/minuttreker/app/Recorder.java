@@ -13,16 +13,22 @@ final class Recorder {
     }
 
     private final Sink sink;
+    private final boolean untitled;  // учёт по звуку: время без названия трека
     private long segId = -1;
     private long playId = 0;
     private String key;  // трек текущего или последнего отрезка
 
     Recorder(Sink sink) {
+        this(sink, false);
+    }
+
+    Recorder(Sink sink, boolean untitled) {
         this.sink = sink;
+        this.untitled = untitled;
     }
 
     synchronized void observe(boolean playing, String title, String artist, double now) {
-        if (!playing || title == null || title.isEmpty()) {
+        if (!playing || (!untitled && (title == null || title.isEmpty()))) {
             close(now);
             return;
         }

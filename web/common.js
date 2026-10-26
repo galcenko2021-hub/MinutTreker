@@ -8,7 +8,7 @@ const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 // ?app=1 — посмотреть вид приложения в обычном браузере.
 const IN_APP = /MinutTrekerAndroid/.test(navigator.userAgent) || new URLSearchParams(location.search).has('app');
 const HERE = IN_APP
-  ? { card: 'На этом телефоне', legend: 'телефон, точно', closed: 'Яндекс Музыка на телефоне сейчас не играет', howto: 'На этом телефоне' }
+  ? { card: 'На этом телефоне', legend: 'телефон, точно', closed: 'Сейчас на телефоне музыка не играет', howto: 'На этом телефоне' }
   : { card: 'На этом ПК', legend: 'ПК, точно', closed: 'Яндекс Музыка на ПК не запущена', howto: '' };
 if (IN_APP) document.documentElement.classList.add('in-app');
 const NO_LINK = IN_APP
@@ -72,7 +72,7 @@ function getView(st, cfg) {
   const bars = items.map((it) => ({
     lbl: it.lbl, aria: it.aria, date: it.date, bold: it.bold,
     ph: it.pc ? Math.max(2, Math.round(it.pc / yMax * CH)) : 0,
-    oh: it.other ? Math.max(2, Math.round(it.other / yMax * CH)) : 0
+    oh: 0  // история аккаунта во «Всего» не входит — на графике только точные минуты
   }));
   const tickItems = ticks.map((t) => ({ label: t.label, y: 24 + t.v / yMax * CH }));
   const lead = s.tracks.length ? s.tracks[0].min : 1;
@@ -86,7 +86,9 @@ function getView(st, cfg) {
     return { name: x.name, ini: initials(x.name), img: x.cover, minText: fmt(x.min), barW: Math.round(x.min / aLead * 100), color: c[0], fg: c[1] };
   });
 
-  const pcT = s.pc, otT = s.other, total = pcT + otT;
+  // «Всего» — только точные минуты; история аккаунта (otT) — отдельная оценка: Яндекс пишет туда
+  // и музыку с чужих устройств на этом аккаунте, поэтому она бывает сильно завышена.
+  const pcT = s.pc, otT = s.other, total = pcT;
   let c4Label, c4Value, c4Sub, c4Col = '';
   if (period === 'day') {
     const diff = Math.round(total) - Math.round(s.prev_total);
@@ -99,14 +101,15 @@ function getView(st, cfg) {
     c4Value = fmt(total / s.days_elapsed);
     c4Sub = (period === 'week' ? 'прошлая неделя: ' : 'прошлый месяц: ') + fmt(s.prev_total);
   }
+  const historyNote = otT >= 0.5 ? ' История аккаунта Яндекса добавляет ещё ≈ ' + fmt(otT) + ' — это оценка, во «Всего» она не входит.' : '';
   const hint = period === 'day'
-    ? (otT >= 0.5 ? 'Ещё ≈ ' + fmt(otT) + ' — с других устройств: Яндекс отдаёт их без времени прослушивания, поэтому на графике по часам их нет.' : 'За этот день данных с других устройств нет.')
-    : 'Нажмите на столбик, чтобы открыть этот день.';
+    ? 'На графике — точные минуты.' + historyNote
+    : 'Нажмите на столбик, чтобы открыть этот день.' + historyNote;
   const n = s.tracks_count;
   return {
     period, navLabel: s.nav_label, chartTitle: s.chart_title, hint,
     canPrev: !!s.prev, canNext: !!s.next, showToday: s.show_today,
-    totalText: fmt(total), totalSub: n + ' ' + plTracks(n),
+    totalText: fmt(total), totalSub: n > 0 ? n + ' ' + plTracks(n) : 'точный замер',
     pcText: fmt(pcT), otherText: '≈ ' + fmt(otT),
     c4Label, c4Value, c4Sub, c4Col,
     bars, ticks: tickItems, tracks, artists,
@@ -229,12 +232,14 @@ function createApp(root, cfg, template) {
     else if (a === 'open-folder') { api('open-data-folder', {}).catch(() => {}); return; }
     else if (a === 'phone-access') { api('phone-access', {}).catch(() => {}); return; }
     else if (a === 'app-info') { api('app-info', {}).catch(() => {}); return; }
+    else if (a === 'battery') { api('battery', {}).catch(() => {}); return; }
     else return;
     render();
   });
   root.addEventListener('change', (e) => {
     if (e.target.id === 'autostart') api('autostart', { enabled: e.target.checked }).then(loadStatus).catch(() => {});
     if (e.target.id === 'lan') api('lan', { enabled: e.target.checked }).then(() => setTimeout(loadStatus, 700)).catch(() => {});
+    if (e.target.id === 'phone-sound') api(e.target.checked ? 'phone-sound/on' : 'phone-sound/off', {}).then(() => setTimeout(loadStatus, 700)).catch(() => {});
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.settings) { closeModal(); render(); } });
   window.addEventListener('storage', (e) => {
@@ -281,7 +286,7 @@ const statCard = (bg, fg, label, value, sub, o) =>
 const statCards = (v, o) =>
   statCard('#FF4F8B', '#17122B', 'Всего', v.totalText, { text: v.totalSub }, o) +
   statCard('#FFE14D', '#17122B', HERE.card, v.pcText, { text: 'точно, по секундам' }, o) +
-  statCard('#6F50FF', '#fff', 'Другие устройства', v.otherText, { text: 'оценка по истории аккаунта' }, o) +
+  statCard('#6F50FF', '#fff', 'История аккаунта', v.otherText, { text: 'оценка, во «Всего» не входит' }, o) +
   statCard('var(--panel)', '#fff', esc(v.c4Label), esc(v.c4Value), { text: esc(v.c4Sub), style: 'color:' + C4COL[v.c4Col] }, o);
 
 const chartHtml = (v, cfg, o) => {
@@ -301,8 +306,7 @@ const chartHtml = (v, cfg, o) => {
 };
 const legendHtml = (d, fs, wrapStyle) =>
   `<div style="${wrapStyle}font-size:${fs}px;font-weight:700;color:#CFC8E6">
-    <span style="display:flex;align-items:center;gap:${d / 2}px"><span aria-hidden="true" style="width:${d}px;height:${d}px;border-radius:50%;background:#FFE14D"></span>${HERE.legend}</span>
-    <span style="display:flex;align-items:center;gap:${d / 2}px"><span aria-hidden="true" style="width:${d}px;height:${d}px;border-radius:50%;background:#6F50FF"></span>другие устройства, оценка</span></div>`;
+    <span style="display:flex;align-items:center;gap:${d / 2}px"><span aria-hidden="true" style="width:${d}px;height:${d}px;border-radius:50%;background:#FFE14D"></span>${HERE.legend}</span></div>`;
 
 // Настоящая обложка/фото из Яндекс Музыки поверх рисованной заглушки: если картинка не загрузится — видна заглушка.
 const IMG = (src) => src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block">` : '';
@@ -327,11 +331,11 @@ const artistsHtml = (v, o) => v.artists.map((a) =>
 
 const PCOLOR = '<span aria-hidden="true" style="color:#E0B800">●</span>';
 const HOWTO_HERE = IN_APP
-  ? 'точно, по секундам: MinutTreker видит, что играет в приложении Яндекс Музыки на телефоне, и учитывает паузы и перемотку. Для этого нужен доступ к уведомлениям — сами уведомления приложение не читает.'
+  ? 'точно, по секундам: время, пока на телефоне играет музыка (видео и подкасты не считаются). Если дать доступ к уведомлениям — ещё точнее, по трекам Яндекс Музыки.'
   : 'точно, по секундам: MinutTreker следит за приложением Яндекс Музыки и за music.yandex.ru в браузере через Windows и учитывает паузы и перемотку. Музыку в браузере он сверяет с историей аккаунта, чтобы не засчитать фильм или видео, поэтому эти минуты появляются через несколько минут.';
 const HOWTO = (fs, pcLabel) =>
   `<p style="margin:0;font-size:${fs}px;font-weight:500;line-height:1.5;color:var(--tx2)">${PCOLOR} <strong style="color:var(--tx)">${HERE.howto || pcLabel}</strong> — ${HOWTO_HERE}</p>
-   <p style="margin:0;font-size:${fs}px;font-weight:500;line-height:1.5;color:var(--tx2)"><span aria-hidden="true" style="color:#6F50FF">●</span> <strong style="color:var(--tx)">Другие устройства</strong> — по истории аккаунта Яндекса. Яндекс отдаёт только список треков за день, без времени прослушивания, поэтому каждый трек считается по его длине. Это оценка: пропущенные треки завышают её, повторы — занижают.</p>`;
+   <p style="margin:0;font-size:${fs}px;font-weight:500;line-height:1.5;color:var(--tx2)"><span aria-hidden="true" style="color:#6F50FF">●</span> <strong style="color:var(--tx)">История аккаунта</strong> — что Яндекс записал в историю вашего аккаунта со всех устройств, по длине треков. Это оценка, и во «Всего» она не входит: Яндекс пишет туда и музыку, которая играла на других устройствах с этим аккаунтом, поэтому история бывает сильно больше, чем вы слушали.</p>`;
 const H2 = (fs, text) => `<h2 style="margin:0;font-family:'Unbounded',sans-serif;font-weight:600;font-size:${fs}px">${text}</h2>`;
 
 /* ===================== Живые данные: что играет, аккаунт ===================== */
@@ -339,8 +343,12 @@ const isLoggedIn = (st) => !!(st.status && st.status.account.logged_in);
 const nowPlaying = (st) => {
   if (st.error) return { text: st.error, dot: '#FF7B7B' };
   const n = st.status && st.status.now;
-  if (IN_APP && st.status && !st.status.phone_access) return { text: 'Минуты с телефона — по истории аккаунта', dot: '#6F50FF' };
+  const sound = IN_APP && st.status && st.status.phone_sound;
+  if (IN_APP && st.status && !st.status.phone_access && !(sound && sound.enabled)) {
+    return { text: 'Учёт на телефоне выключен — включите в настройках', dot: 'var(--tx2)' };
+  }
   if (!n || n.state === 'closed') return { text: HERE.closed, dot: 'var(--tx2)' };
+  if (n.source === 'sound') return { text: 'На телефоне играет музыка — считаю', dot: '#1FB86B' };
   const track = [n.artist, n.title].filter(Boolean).join(' — ') || 'без названия';
   // Браузер засчитывается, только если трек найдётся в истории аккаунта — поэтому отдельная подпись.
   if (n.source === 'browser') return { text: 'Играет в браузере: ' + track, dot: '#6F50FF' };
@@ -392,19 +400,32 @@ function autostartSection(st, o) {
 }
 
 function phoneAccessSection(st, o) {
-  if (st.status && st.status.phone_access) {
-    return SEC(o, H2(o.h2, 'Точный учёт на телефоне') +
-      P(o, 'Включён: MinutTreker видит, что играет в приложении Яндекс Музыки, и считает минуты по секундам.'));
+  const s = (st.status && st.status.phone_sound) || {};
+  const tracksOn = !!(st.status && st.status.phone_access);
+  // 1) По звуку — работает без особых разрешений.
+  let sound = CHECK('phone-sound', s.enabled, 'Считать, пока на телефоне играет музыка') +
+    P(o, 'MinutTreker раз в 2 секунды проверяет, звучит ли музыка. Видео и подкасты не считаются, но и другие ' +
+      'музыкальные приложения, кроме Яндекс Музыки, попадут в счёт. В шторке будет уведомление «MinutTreker считает минуты».');
+  if (s.enabled && tracksOn) sound += P(o, 'Сейчас считает точный учёт по трекам — по звуку пауза, чтобы не считать дважды.');
+  else if (s.enabled) sound += P(o, s.running ? (s.playing ? 'Работает: сейчас играет музыка.' : 'Работает: сейчас тихо.') : 'Запускается…');
+  if (s.enabled && !s.battery_ok) {
+    sound += P(o, 'Чтобы Xiaomi не останавливал подсчёт в фоне: разрешите работу без ограничений и включите ' +
+      '«Автозапуск» (Настройки → Приложения → MinutTreker).') + `<div>${BTN(o, 'battery', 'Разрешить работу в фоне')}</div>`;
   }
-  const step = (n, html) => P(o, `<strong style="color:var(--tx)">${n}.</strong> ${html}`);
-  return SEC(o, H2(o.h2, 'Точный учёт на телефоне') +
-    P(o, 'Необязательно: без него минуты с телефона считаются по истории аккаунта. С ним — по секундам. ' +
-      'Нужен доступ к уведомлениям, чтобы видеть, что играет в Яндекс Музыке; сами уведомления не читаются.') +
-    step(1, 'Нажмите «Включить доступ» и выберите MinutTreker. Если телефон скажет «Ограниченная настройка» — нажмите ОК и вернитесь сюда.') +
-    `<div>${BTN(o, 'phone-access', 'Включить доступ')}</div>` +
-    step(2, 'Нажмите «О приложении», затем <strong style="color:var(--tx)">⋮</strong> в правом верхнем углу → «Разрешить ограниченные настройки» и подтвердите.') +
-    `<div>${BTN(o, 'app-info', 'О приложении', 'track')}</div>` +
-    step(3, 'Снова «Включить доступ» — теперь переключатель MinutTreker включится.'));
+  // 2) По трекам Яндекс Музыки — нужен доступ к уведомлениям (на телефонах из файла часто закрыт).
+  let tracks;
+  if (tracksOn) {
+    tracks = P(o, '<strong style="color:var(--tx)">По трекам:</strong> доступ к уведомлениям есть — считаю по трекам Яндекс Музыки, с названиями.');
+  } else {
+    const step = (n, html) => P(o, `<strong style="color:var(--tx)">${n}.</strong> ${html}`);
+    tracks = P(o, '<strong style="color:var(--tx)">Ещё точнее — по трекам Яндекс Музыки</strong> (необязательно): нужен доступ к уведомлениям, сами уведомления не читаются.') +
+      step(1, 'Нажмите «Включить доступ» и выберите MinutTreker. Если телефон скажет «Ограниченная настройка» — нажмите ОК и вернитесь сюда.') +
+      `<div>${BTN(o, 'phone-access', 'Включить доступ', 'track')}</div>` +
+      step(2, 'Нажмите «О приложении», затем <strong style="color:var(--tx)">⋮</strong> в правом верхнем углу → «Разрешить ограниченные настройки» и подтвердите.') +
+      `<div>${BTN(o, 'app-info', 'О приложении', 'track')}</div>` +
+      step(3, 'Снова «Включить доступ» — теперь переключатель MinutTreker включится.');
+  }
+  return SEC(o, H2(o.h2, 'Учёт на этом телефоне') + sound + tracks);
 }
 
 function lanSection(st, o) {

@@ -4,6 +4,7 @@ import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.ContentValues;
 import android.os.Build;
+import android.os.PowerManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -34,7 +35,8 @@ final class Backend {
 
     final Context ctx;
     final Db db;
-    final Recorder recorder;
+    final Recorder recorder;  // по трекам Яндекс Музыки (доступ к уведомлениям)
+    final Recorder soundRecorder;  // по звуку музыки (без разрешений)
     final LoginFlow login = new LoginFlow();
     private final SharedPreferences prefs;
     private volatile boolean syncing;
@@ -50,6 +52,7 @@ final class Backend {
         this.ctx = ctx;
         db = new Db(ctx);
         recorder = new Recorder(db);
+        soundRecorder = new Recorder(db, true);
         prefs = ctx.getSharedPreferences("minuttreker", Context.MODE_PRIVATE);
         db.accountUid = prefs.getString("uid", "");
     }
@@ -70,10 +73,16 @@ final class Backend {
 
     String status() {
         Map<String, Object> now = new LinkedHashMap<>();
-        now.put("state", nowState);
-        now.put("title", nowTitle);
-        now.put("artist", nowArtist);
-        now.put("source", "app");
+        boolean bySound = !"playing".equals(nowState) && MusicWatch.playing;
+        now.put("state", bySound ? "playing" : nowState);
+        now.put("title", bySound ? "" : nowTitle);
+        now.put("artist", bySound ? "" : nowArtist);
+        now.put("source", bySound ? "sound" : "app");
+        Map<String, Object> sound = new LinkedHashMap<>();
+        sound.put("enabled", soundEnabled());
+        sound.put("running", MusicWatch.running);
+        sound.put("playing", MusicWatch.playing);
+        sound.put("battery_ok", batteryUnrestricted());
         Map<String, Object> account = new LinkedHashMap<>();
         String lastSync = db.meta("last_sync");
         account.put("logged_in", !prefs.getString("token", "").isEmpty());
@@ -92,6 +101,7 @@ final class Backend {
         out.put("lan", lan);
         out.put("today_min", Stats.dayTotal(db, LocalDate.now(zone), zone) / 60);
         out.put("phone_access", phoneAccess());
+        out.put("phone_sound", sound);
         return Json.write(out);
     }
 
@@ -117,6 +127,35 @@ final class Backend {
 
     void openPhoneAccess() {
         ctx.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    // --- учёт по звуку --------------------------------------------------------
+
+    boolean soundEnabled() {
+        return prefs.getBoolean("sound_enabled", true);
+    }
+
+    void setSoundEnabled(boolean on) {
+        prefs.edit().putBoolean("sound_enabled", on).apply();
+        if (on) MusicWatch.start(ctx);
+        else MusicWatch.stop(ctx);
+    }
+
+    /** Разрешена ли работа в фоне без ограничений батареи (иначе Xiaomi и др. останавливают подсчёт). */
+    boolean batteryUnrestricted() {
+        PowerManager pm = ctx.getSystemService(PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+    }
+
+    void openBatterySettings() {
+        Intent ask = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                android.net.Uri.parse("package:" + ctx.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            ctx.startActivity(ask);
+        } catch (RuntimeException e) {  // на некоторых прошивках нет такого окна — открываем общий список
+            ctx.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
     }
 
     /** «О приложении»: там в меню ⋮ Android прячет «Разрешить ограниченные настройки» для установленных из файла. */

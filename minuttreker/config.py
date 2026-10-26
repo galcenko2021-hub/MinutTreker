@@ -20,6 +20,7 @@ DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / APP_NAME
 DB_PATH = DATA_DIR / "minuttreker.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 LOG_PATH = DATA_DIR / "minuttreker.log"
+BACKUP_DIR = DATA_DIR / "backups"  # ежедневные копии базы, последние 7
 
 DEFAULTS = {
     # Зашифрованные OAuth-токены Яндекс Музыки (base64 от DPAPI-блоба).

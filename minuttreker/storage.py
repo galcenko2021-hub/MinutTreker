@@ -12,6 +12,9 @@
 
 Если трек из истории аккаунта в тот же день звучал на ПК, его минуты берутся
 из точного замера, а не из оценки, — так один трек не считается дважды.
+
+«Всего» — только точные замеры. Историю аккаунта показываем отдельно: Яндекс пишет туда
+и то, что играло на чужих устройствах с этим аккаунтом, поэтому она бывает сильно завышена.
 """
 
 import hashlib
@@ -88,10 +91,6 @@ class Bucket:
     day: date | None = None  # для перехода к дню по клику на столбик
     current: bool = False
 
-    @property
-    def total_s(self) -> float:
-        return self.pc_s + self.account_s
-
 
 @dataclass
 class TopItem:
@@ -118,7 +117,8 @@ class PeriodStats:
 
     @property
     def total_s(self) -> float:
-        return self.pc_s + self.account_s
+        """«Всего» — только точные минуты; история аккаунта (account_s) показывается отдельно."""
+        return self.pc_s
 
 
 @dataclass
@@ -206,6 +206,34 @@ class Storage:
             self._db.execute("ALTER TABLE account_plays ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
         self.account_uid = ""  # чью историю аккаунта показывать в статистике
         self._covers: tuple[str, dict[str, str]] | None = None  # (аккаунт, обложки по названию)
+        self.checkpoint()
+
+    def checkpoint(self) -> None:
+        """Переносит журнал WAL в основной файл базы.
+
+        Приложение держит базу открытой сутками, и без этого всё новое живёт только в файле
+        minuttreker.db-wal: если он пропадёт, пропадут и данные (так 26.10.2026 исчезли замеры ПК).
+        """
+        with self._lock:
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def backup(self, folder: Path, keep: int = 7) -> Path | None:
+        """Раз в день копирует базу в folder/minuttreker-ГГГГ-ММ-ДД.db и хранит последние keep копий."""
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"minuttreker-{date.today().isoformat()}.db"
+        if target.exists():
+            return None
+        tmp = target.with_suffix(".tmp")
+        dst = sqlite3.connect(tmp)
+        try:
+            with self._lock:
+                self._db.backup(dst)
+        finally:
+            dst.close()
+        tmp.replace(target)
+        for old in sorted(folder.glob("minuttreker-*.db"))[:-keep]:
+            old.unlink()
+        return target
 
     def close(self) -> None:
         with self._lock:
@@ -308,7 +336,7 @@ class Storage:
             ).fetchall()
             acc = self._db.execute(
                 "SELECT day, title, artist, duration_s FROM account_plays"
-                " WHERE account_uid = ? AND day >= ? AND day < ?",
+                " WHERE account_uid = ? AND day >= ? AND day < ? ORDER BY rowid",  # как в Android: равные — по порядку записи
                 (self.account_uid, start.isoformat(), end.isoformat()),
             ).fetchall()
 
@@ -324,6 +352,8 @@ class Storage:
             day = days[dt.date()]
             day.pc_s += chunk
             day.hours[dt.hour] += chunk
+            if not title:
+                return  # «играла музыка» без названия трека (учёт по звуку на телефоне): только время
             play_secs[(dt.date(), *play)] += chunk
             pc_titles[dt.date()].add(_norm(title))
             if tracks is not None:
@@ -343,11 +373,12 @@ class Storage:
             if secs >= MIN_PLAY_S:
                 days[d].plays += 1
 
+        # История аккаунта — отдельная оценка: во «Всего» и в число треков не входит,
+        # потому что Яндекс пишет туда и прослушивания с чужих устройств на этом аккаунте.
         for d, title, artist, duration_s in acc_rows:
             if _norm(title) in pc_titles[d]:
                 continue  # уже посчитан точно на ПК
             days[d].account_s += duration_s
-            days[d].plays += 1
             if tracks is not None:
                 tracks[(title, artist)] += duration_s
 
@@ -385,7 +416,7 @@ class Storage:
         st.days_elapsed = max(1, (min(end, today + timedelta(days=1)) - start).days)
 
         prev_start, prev_end = period_bounds(kind, shift_anchor(kind, anchor, -1))
-        st.prev_total_s = sum(d.pc_s + d.account_s for d in self._collect(prev_start, prev_end).values())
+        st.prev_total_s = sum(d.pc_s for d in self._collect(prev_start, prev_end).values())
 
         covers, artist_covers = self._cover_maps()
         ranked = sorted(tracks.items(), key=lambda kv: kv[1], reverse=True)
@@ -412,8 +443,9 @@ class Storage:
             return self._covers[1], artists
 
     def day_total(self, day: date) -> float:
+        """Точные минуты за день (история аккаунта сюда не входит)."""
         d = self._collect(day, day + timedelta(days=1)).get(day)
-        return d.pc_s + d.account_s if d else 0.0
+        return d.pc_s if d else 0.0
 
 
 def fmt_duration(seconds: float, approx: bool = False) -> str:
