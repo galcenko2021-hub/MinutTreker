@@ -11,3 +11,11 @@ android/keystore/
 
 # Локальные ярлыки с путями этого компьютера
 *.lnk
+.build-tools/
+.env
+**/.env
+*.db
+*.db-shm
+*.db-wal
+.tgcloud/
+node_modules/

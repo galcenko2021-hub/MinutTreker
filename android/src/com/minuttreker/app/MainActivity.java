@@ -138,6 +138,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         web.onResume();
         backend.syncIfOlder(20 * 60);  // история старше 20 минут — подтягиваем свежую
+        backend.cloud.start(false);
     }
 
     @Override
@@ -169,6 +170,30 @@ public final class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        @JavascriptInterface
+        public void configureCloud() {
+            runOnUiThread(() -> {
+                android.widget.LinearLayout box = new android.widget.LinearLayout(MainActivity.this);
+                box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                android.widget.EditText address = new android.widget.EditText(MainActivity.this);
+                address.setSingleLine(true); address.setHint("https://адрес-сервера");
+                address.setText(backend.cloud.prefs.getString("url", ""));
+                android.widget.EditText key = new android.widget.EditText(MainActivity.this);
+                key.setSingleLine(true); key.setHint("Ключ синхронизации");
+                key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                box.addView(address); box.addView(key);
+                AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle("Общее хранилище")
+                    .setMessage("Одинаковые адрес и ключ на телефоне и ПК. Пустой адрес отключает обмен.")
+                    .setView(box).setPositiveButton("Сохранить", null).setNegativeButton("Отмена", null).create();
+                dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+                    try {
+                        backend.cloud.configure(address.getText().toString().trim(), key.getText().toString().trim());
+                        dialog.dismiss();
+                    } catch (Exception e) { address.setError(e.getMessage()); }
+                }));
+                dialog.show();
+            });
+        }
         @JavascriptInterface
         public void setDark(boolean dark) {
             runOnUiThread(() -> applyBars(dark));

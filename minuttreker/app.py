@@ -102,6 +102,7 @@ class App:
         open_app_window(self.web.url + anchor)
 
     def tick(self) -> None:
+        self.backend.cloud.start()
         # Музыку в браузере засчитываем по истории аккаунта — пока он играет, обновляем её чаще.
         if time.time() - self.tracker.browser_playing_at < BROWSER_SYNC_S:
             self.backend.sync_if_older(BROWSER_SYNC_S)

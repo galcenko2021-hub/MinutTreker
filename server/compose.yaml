@@ -1,0 +1,26 @@
+services:
+  sync:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      MINUTTREKER_SYNC_TOKEN: ${MINUTTREKER_SYNC_TOKEN:?Задайте секрет в .env}
+    volumes:
+      - sync-data:/data
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SYNC_DOMAIN: ${SYNC_DOMAIN:?Задайте домен в .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - sync
+volumes:
+  sync-data:
+  caddy-data:

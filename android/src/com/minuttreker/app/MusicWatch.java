@@ -15,13 +15,14 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 import java.util.List;
 
 /**
  * Учёт по звуку: раз в 2 секунды смотрит, играет ли на телефоне музыка, и пишет время в базу.
  * Особых разрешений не нужно — Android сообщает любому приложению, что звучит, но не говорит,
- * какое приложение и какой трек. Видео и подкасты не считаются (тип звука «фильм» и «речь»).
+ * какое приложение и какой трек. Неизвестный тип звука может принадлежать и видео.
  * Если дан доступ к уведомлениям, точнее считает MediaListener — тогда здесь пропускаем.
  */
 public final class MusicWatch extends Service {
@@ -33,12 +34,20 @@ public final class MusicWatch extends Service {
 
     static volatile boolean running;
     static volatile boolean playing;
+    static volatile double lastCheck, lastSave;
+    static volatile String lastError = "";
 
     private Handler handler;
     private AudioManager audio;
     private Backend backend;
+    private PowerManager.WakeLock playbackLock;
     private double lastOn;  // когда последний раз слышали музыку
     private double lastFlush;
+    private final AudioManager.AudioPlaybackCallback playbackChanges = new AudioManager.AudioPlaybackCallback() {
+        @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+            check(); // событие паузы/старта обрабатываем сразу, не ждём очередного опроса
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -64,20 +73,31 @@ public final class MusicWatch extends Service {
         CrashLog.install(this);
         backend = Backend.get(this);
         audio = getSystemService(AudioManager.class);
+        PowerManager pm = getSystemService(PowerManager.class);
+        playbackLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MinutTreker:counting");
+        playbackLock.setReferenceCounted(false);
         handler = new Handler(Looper.getMainLooper());
         startInForeground();
         running = true;
+        try { audio.registerAudioPlaybackCallback(playbackChanges, handler); }
+        catch (RuntimeException e) { lastError = "Нет событий звука; используется периодическая проверка"; }
         handler.post(tick);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_STICKY;  // система убила — перезапустит
+        if (!backend.soundEnabled()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return START_STICKY;  // запрос на восстановление; система не гарантирует немедленный запуск
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
+        audio.unregisterAudioPlaybackCallback(playbackChanges);
+        if (playbackLock.isHeld()) playbackLock.release();
         if (lastOn > 0) backend.soundRecorder.close(lastOn);
         running = false;
         playing = false;
@@ -92,21 +112,34 @@ public final class MusicWatch extends Service {
     private void check() {
         try {
             double now = Backend.now();
-            boolean on = !MediaListener.connected && isMusicPlaying();
+            lastCheck = now;
+            backend.cloud.start(false);
+            boolean on = !MediaListener.recordingTrack && isMusicPlaying();
+            // Handler сам не будит процессор. Во время воспроизведения поддерживаем
+            // опрос при погашенном экране; таймаут ограничивает удержание при сбое.
+            if (on || MediaListener.recordingTrack) playbackLock.acquire(60_000);
+            else if (playbackLock.isHeld()) playbackLock.release();
             if (on) {
                 if (lastOn > 0 && now - lastOn > MAX_GAP_S) backend.soundRecorder.close(lastOn);
-                backend.soundRecorder.observe(true, "", "", now);
+                on = backend.observeSound(true, now);
                 lastOn = now;
                 if (now - lastFlush >= FLUSH_S) {
                     backend.soundRecorder.flush(now);
                     lastFlush = now;
+                    lastSave = now;
                 }
             } else if (lastOn > 0) {
                 backend.soundRecorder.close(lastOn);  // закрываем по последней секунде, когда музыка ещё играла
                 lastOn = 0;
             }
             playing = on;
+            lastError = "";
         } catch (Throwable e) {
+            if (playbackLock != null && playbackLock.isHeld()) playbackLock.release();
+            playing = false;
+            lastError = "Не удалось прочитать воспроизведение: " + e.getClass().getSimpleName();
+            if (lastOn > 0) backend.soundRecorder.close(lastOn);
+            lastOn = 0;
             CrashLog.record("Учёт по звуку", e);
         }
     }
@@ -119,9 +152,7 @@ public final class MusicWatch extends Service {
         for (AudioPlaybackConfiguration c : configs) {
             AudioAttributes a = c.getAudioAttributes();
             if (a.getUsage() != AudioAttributes.USAGE_MEDIA) continue;
-            // Состояние плеера есть только в toString(): «state:started» — играет, остальное — пауза/стоп.
-            String s = c.toString();
-            if (s.contains("state:") && !s.contains("state:started")) continue;
+            // Список содержит активные конфигурации. Формат toString() не является API.
             int type = a.getContentType();
             if (type == AudioAttributes.CONTENT_TYPE_MUSIC || type == AudioAttributes.CONTENT_TYPE_UNKNOWN) return true;
         }

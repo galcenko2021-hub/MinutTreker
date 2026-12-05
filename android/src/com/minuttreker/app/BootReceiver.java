@@ -8,7 +8,8 @@ import android.content.Intent;
 public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
-        if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+        if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())
+                && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) return;
         try {
             CrashLog.install(ctx);
             if (Backend.get(ctx).soundEnabled()) MusicWatch.start(ctx);

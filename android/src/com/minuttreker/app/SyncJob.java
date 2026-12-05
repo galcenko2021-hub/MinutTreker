@@ -35,6 +35,7 @@ public final class SyncJob extends JobService {
             } catch (Throwable e) {
                 CrashLog.record("Фоновая загрузка истории", e);
             }
+            Backend.get(this).cloud.blocking();
             jobFinished(params, false);
         }, "sync-job").start();
         return true;

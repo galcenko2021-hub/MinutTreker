@@ -17,7 +17,7 @@ final class Api {
         try {
             switch (method + " " + route) {
                 case "GET stats":
-                    return json(200, b.stats(uri.getQueryParameter("period"), uri.getQueryParameter("date")));
+                    return json(200, b.stats(uri.getQueryParameter("period"), uri.getQueryParameter("date"), uri.getQueryParameter("device")));
                 case "GET status":
                     return json(200, b.status());
                 case "GET login/status":
@@ -33,6 +33,8 @@ final class Api {
                     return json(200, "{\"ok\":true}");
                 case "POST sync":
                     return json(200, "{\"started\":" + b.sync() + "}");
+                case "POST cloud/sync":
+                    return json(200, "{\"started\":" + b.cloud.start(true) + "}");
                 case "POST phone-access":
                     b.openPhoneAccess();
                     return json(200, "{\"ok\":true}");

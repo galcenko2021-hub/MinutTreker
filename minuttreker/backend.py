@@ -144,14 +144,18 @@ class Backend:
         self.sync_error = ""
         self._sync_lock = threading.Lock()
         self.login = LoginFlow(on_success=self._after_login)
+        from .cloud import Cloud
+        self.cloud = Cloud(storage)
 
     # --- чтение -------------------------------------------------------------
 
-    def stats(self, period: str, date_str: str) -> dict:
+    def stats(self, period: str, date_str: str, device: str = '') -> dict:
         try:
             anchor = date.fromisoformat(date_str) if date_str else None
         except ValueError:
             anchor = None
+        if device and device != config.load_settings()['cloud_device']:
+            return self.cloud.remote_stats(device, period, anchor, date.today())
         return stats_payload(self.storage, period, anchor, date.today())
 
     def status(self) -> dict:
@@ -170,6 +174,7 @@ class Backend:
             "autostart": autostart.is_enabled(),
             "lan": {"enabled": bool(settings["lan_enabled"]), "url": self.web.lan_url() if self.web else ""},
             "today_min": self.storage.day_total(date.today()) / 60,
+            "cloud": self.cloud.snapshot(),
         }
 
     # --- действия -----------------------------------------------------------

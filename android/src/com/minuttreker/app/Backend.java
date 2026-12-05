@@ -29,12 +29,15 @@ import java.util.UUID;
  * вход в Яндекс по коду, загрузка истории аккаунта, статус и статистика для веб-интерфейса.
  */
 final class Backend {
+    private static final long CLOCK_WALL = System.currentTimeMillis();
+    private static final long CLOCK_ELAPSED = android.os.SystemClock.elapsedRealtime();
     private static final String TAG = "MinutTreker";
     private static final long REFRESH_BEFORE_S = 14L * 24 * 3600;
     private static Backend instance;
 
     final Context ctx;
     final Db db;
+    final Cloud cloud;
     final Recorder recorder;  // по трекам Яндекс Музыки (доступ к уведомлениям)
     final Recorder soundRecorder;  // по звуку музыки (без разрешений)
     final LoginFlow login = new LoginFlow();
@@ -42,6 +45,21 @@ final class Backend {
     private volatile boolean syncing;
     private volatile String syncError = "";
     private volatile String nowState = "closed", nowTitle = "", nowArtist = "";
+    private final RecordingCoordinator recording;
+
+    /** Оба источника используют один замок: интервалы на стыке не накладываются. */
+    synchronized void observeTrack(boolean playing, String title, String artist, double now) {
+        MediaListener.recordingTrack = recording.track(playing, title, artist, now);
+    }
+
+    synchronized boolean observeSound(boolean playing, double now) {
+        return recording.sound(playing, now);
+    }
+
+    synchronized void resetTrack(double now) {
+        recording.resetTrack(now);
+        MediaListener.recordingTrack = false;
+    }
 
     static synchronized Backend get(Context c) {
         if (instance == null) instance = new Backend(c.getApplicationContext());
@@ -51,15 +69,21 @@ final class Backend {
     private Backend(Context ctx) {
         this.ctx = ctx;
         db = new Db(ctx);
-        recorder = new Recorder(db);
-        soundRecorder = new Recorder(db, true);
+        recording = new RecordingCoordinator(db);
+        recorder = recording.track;
+        soundRecorder = recording.sound;
         prefs = ctx.getSharedPreferences("minuttreker", Context.MODE_PRIVATE);
         db.accountUid = prefs.getString("uid", "");
+        cloud = new Cloud(ctx, db);
     }
 
     // --- чтение для API --------------------------------------------------------
 
     String stats(String period, String date) {
+        return stats(period, date, "");
+    }
+
+    String stats(String period, String date, String device) {
         LocalDate anchor = null;
         try {
             if (date != null && !date.isEmpty()) anchor = LocalDate.parse(date);
@@ -67,13 +91,15 @@ final class Backend {
             // неверная дата — показываем сегодня
         }
         ZoneId zone = ZoneId.systemDefault();
-        return Json.write(Stats.payload(db, period == null ? "day" : period, anchor, LocalDate.now(zone), zone,
+        Stats.Source source = device != null && !device.isEmpty() && !device.equals(cloud.prefs.getString("device", ""))
+                ? cloud.source(device) : db;
+        return Json.write(Stats.payload(source, period == null ? "day" : period, anchor, LocalDate.now(zone), zone,
                 LocalTime.now(zone).getHour()));
     }
 
     String status() {
         Map<String, Object> now = new LinkedHashMap<>();
-        boolean bySound = !"playing".equals(nowState) && MusicWatch.playing;
+        boolean bySound = !MediaListener.recordingTrack && MusicWatch.playing;
         now.put("state", bySound ? "playing" : nowState);
         now.put("title", bySound ? "" : nowTitle);
         now.put("artist", bySound ? "" : nowArtist);
@@ -83,6 +109,11 @@ final class Backend {
         sound.put("running", MusicWatch.running);
         sound.put("playing", MusicWatch.playing);
         sound.put("battery_ok", batteryUnrestricted());
+        sound.put("last_check", MusicWatch.lastCheck);
+        sound.put("last_save", MusicWatch.lastSave);
+        sound.put("error", MusicWatch.lastError);
+        sound.put("listener_connected", MediaListener.connected);
+        sound.put("recording_track", MediaListener.recordingTrack);
         Map<String, Object> account = new LinkedHashMap<>();
         String lastSync = db.meta("last_sync");
         account.put("logged_in", !prefs.getString("token", "").isEmpty());
@@ -102,6 +133,7 @@ final class Backend {
         out.put("today_min", Stats.dayTotal(db, LocalDate.now(zone), zone) / 60);
         out.put("phone_access", phoneAccess());
         out.put("phone_sound", sound);
+        out.put("cloud", cloud.snapshot());
         return Json.write(out);
     }
 
@@ -165,7 +197,8 @@ final class Backend {
     }
 
     static double now() {
-        return System.currentTimeMillis() / 1000.0;
+        // Ручная смена часов не добавляет/отнимает прослушанные минуты в живом процессе.
+        return (CLOCK_WALL + android.os.SystemClock.elapsedRealtime() - CLOCK_ELAPSED) / 1000.0;
     }
 
     // --- аккаунт ------------------------------------------------------------

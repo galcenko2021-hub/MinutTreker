@@ -23,6 +23,9 @@ LOG_PATH = DATA_DIR / "minuttreker.log"
 BACKUP_DIR = DATA_DIR / "backups"  # ежедневные копии базы, последние 7
 
 DEFAULTS = {
+    "cloud_url": "",
+    "cloud_token": "",
+    "cloud_device": "",
     # Зашифрованные OAuth-токены Яндекс Музыки (base64 от DPAPI-блоба).
     "yandex_token": "",
     "yandex_refresh_token": "",

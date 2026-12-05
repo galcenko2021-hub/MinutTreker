@@ -78,6 +78,7 @@ class WebServerTest(TempEnv):
 
     def tearDown(self):
         self.web.stop()
+        self.backend.cloud.cache.close()
         super().tearDown()
 
     def request(self, method, path, body=None, headers=None, host=None):

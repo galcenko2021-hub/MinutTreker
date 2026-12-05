@@ -61,7 +61,7 @@ final class Db extends SQLiteOpenHelper implements Stats.Source, Recorder.Sink {
 
     @Override
     public void extend(long segId, double end) {
-        getWritableDatabase().execSQL("UPDATE phone_segments SET end_ts = ? WHERE id = ?", new Object[]{end, segId});
+        getWritableDatabase().execSQL("UPDATE phone_segments SET end_ts = MAX(end_ts, start_ts, ?) WHERE id = ?", new Object[]{end, segId});
     }
 
     @Override

@@ -320,6 +320,27 @@ class Storage:
 
     # --- статистика -------------------------------------------------------
 
+    def export_segments(self):
+        """Подтверждённые замеры для обмена; история аккаунта не экспортируется."""
+        from datetime import datetime
+        with self._lock:
+            app = self._db.execute('SELECT id,play_id,start_ts,end_ts,title,artist FROM pc_segments ORDER BY id').fetchall()
+            web = self._db.execute('SELECT id,play_id,start_ts,end_ts,title_key FROM browser_segments ORDER BY id').fetchall()
+            history = self._db.execute('SELECT day,title,artist FROM account_plays WHERE account_uid=?', (self.account_uid,)).fetchall()
+        known = {(d, title_key(t)): (t, a) for d, t, a in history}
+        out = []
+        for kind, rows in (("pc", app), ("browser", web)):
+            for row in rows:
+                ident, play, start, end = row[:4]
+                for dt, seconds in _hour_chunks(start, end):
+                    title, artist = row[4:6] if kind == 'pc' else known.get((dt.date().isoformat(), row[4]), ('', ''))
+                    if kind == 'browser' and not title:
+                        continue
+                    s = dt.timestamp()
+                    out.append(dict(event_id=f'{kind}:{ident}:{int(s // 3600)}', start=s, end=s+seconds,
+                                    title=title, artist=artist, source=f'{kind}:{play}'))
+        return out
+
     def _collect(self, start: date, end: date, tracks: dict | None = None) -> dict[date, _Day]:
         """Считает минуты по дням периода [start, end); по пути копит топ треков в tracks."""
         t0, t1 = _ts(start), _ts(end)

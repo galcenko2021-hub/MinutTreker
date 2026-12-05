@@ -33,7 +33,7 @@ PAGES = {
     "/common.js": ("common.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
-PC_ONLY = {"autostart", "lan", "open-data-folder", "lan/qr.svg"}
+PC_ONLY = {"autostart", "lan", "open-data-folder", "lan/qr.svg", "cloud/config"}
 MAX_BODY = 16 * 1024
 
 
@@ -146,6 +146,8 @@ class _Handler(BaseHTTPRequestHandler):
         backend = self.server.backend
         try:
             if route == "stats":
+                if q.get('device'):
+                    return self._json(backend.stats(q.get("period", "day"), q.get("date", ""), q['device']))
                 return self._json(backend.stats(q.get("period", "day"), q.get("date", "")))
             if route == "status":
                 return self._json(backend.status())
@@ -157,6 +159,8 @@ class _Handler(BaseHTTPRequestHandler):
             if route == "lan/qr.svg":
                 link = backend.web.lan_url() if backend.web else ""
                 return self._send(200, qr_svg(link), "image/svg+xml") if link else self._error(404, "lan off")
+        except ValueError:
+            return self._error(400, "invalid settings")
         except Exception:
             log.exception("Ошибка API %s", route)
             return self._error(500, "internal error")
@@ -184,6 +188,11 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(400, "bad json")
         backend = self.server.backend
         try:
+            if route == "cloud/config":
+                backend.cloud.configure(body.get('url', ''), body.get('token', ''))
+                return self._json({'ok': True})
+            if route == "cloud/sync":
+                return self._json({'started': backend.cloud.start(force=True)})
             if route == "sync":
                 return self._json({"started": backend.sync()})
             if route == "login/start":
@@ -203,6 +212,8 @@ class _Handler(BaseHTTPRequestHandler):
             if route == "open-data-folder":
                 backend.open_data_folder()
                 return self._json({"ok": True})
+        except ValueError:
+            return self._error(400, "invalid settings")
         except Exception:
             log.exception("Ошибка API %s", route)
             return self._error(500, "internal error")

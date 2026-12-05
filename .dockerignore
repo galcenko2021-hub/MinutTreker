@@ -1,0 +1,11 @@
+.git
+.venv
+.build-tools
+dist
+android
+tests
+web
+assets
+**/__pycache__
+**/.env
+**/*.db*

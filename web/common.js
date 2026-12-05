@@ -119,7 +119,7 @@ function getView(st, cfg) {
 
 /* ===================== Состояние и отрисовка ===================== */
 // settings: false | 'settings' | 'login'; data — ответ /stats; status — /status; login — /login/status
-const state = { period: 'day', anchor: '', dark: false, settings: false, data: null, status: null, login: null, error: '' };
+const state = { device: '', period: 'day', anchor: '', dark: false, settings: false, data: null, status: null, login: null, error: '' };
 try { state.dark = localStorage.getItem('minutki-theme') === 'dark'; } catch (e) {}
 
 function applyTheme() {
@@ -133,6 +133,7 @@ function createApp(root, cfg, template) {
   let lastHtml = '', lastNow = '', loginStamp = 0, statsSeq = 0;
 
   function render() {
+    if (document.activeElement && document.activeElement.id && document.activeElement.id.startsWith('cloud-')) return;
     const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
     applyTheme();
     const html = state.data ? template(getView(state, cfg), state) : loadingHtml();
@@ -150,7 +151,7 @@ function createApp(root, cfg, template) {
   async function loadStats() {
     const seq = ++statsSeq;  // при быстрых кликах более старый ответ не должен перетереть новый
     try {
-      const data = await api('stats?period=' + state.period + (state.anchor ? '&date=' + state.anchor : ''));
+      const data = await api('stats?period=' + state.period + (state.anchor ? '&date=' + state.anchor : '') + (state.device ? '&device=' + encodeURIComponent(state.device) : ''));
       if (seq !== statsSeq) return;
       state.data = data;
       state.error = '';
@@ -170,7 +171,7 @@ function createApp(root, cfg, template) {
       render();
       return;
     }
-    const now = JSON.stringify(state.status.now);
+    const now = JSON.stringify([state.status.now, state.status.cloud && state.status.cloud.last_sync]);
     if (now !== lastNow) {  // трек сменился или встал на паузу — обновляем цифры
       lastNow = now;
       if (state.data) loadStats();
@@ -233,10 +234,19 @@ function createApp(root, cfg, template) {
     else if (a === 'phone-access') { api('phone-access', {}).catch(() => {}); return; }
     else if (a === 'app-info') { api('app-info', {}).catch(() => {}); return; }
     else if (a === 'battery') { api('battery', {}).catch(() => {}); return; }
+    else if (a === 'cloud-sync') { api('cloud/sync', {}).then(loadStatus).then(loadStats).catch(() => {}); return; }
+    else if (a === 'cloud-config') {
+      if (IN_APP && window.MinutAndroid) { MinutAndroid.configureCloud(); return; }
+      const url = document.getElementById('cloud-url').value.trim();
+      const token = document.getElementById('cloud-key').value.trim();
+      document.activeElement.blur();
+      api('cloud/config', {url, token}).then(loadStatus).catch(() => { state.error = 'Не удалось сохранить. Проверьте HTTPS-адрес и ключ (от 32 символов).'; render(); }); return;
+    }
     else return;
     render();
   });
   root.addEventListener('change', (e) => {
+    if (e.target.id === 'device-picker') { state.device = e.target.value; loadStats(); }
     if (e.target.id === 'autostart') api('autostart', { enabled: e.target.checked }).then(loadStatus).catch(() => {});
     if (e.target.id === 'lan') api('lan', { enabled: e.target.checked }).then(() => setTimeout(loadStatus, 700)).catch(() => {});
     if (e.target.id === 'phone-sound') api(e.target.checked ? 'phone-sound/on' : 'phone-sound/off', {}).then(() => setTimeout(loadStatus, 700)).catch(() => {});
@@ -285,7 +295,7 @@ const statCard = (bg, fg, label, value, sub, o) =>
   </div>`;
 const statCards = (v, o) =>
   statCard('#FF4F8B', '#17122B', 'Всего', v.totalText, { text: v.totalSub }, o) +
-  statCard('#FFE14D', '#17122B', HERE.card, v.pcText, { text: 'точно, по секундам' }, o) +
+  statCard('#FFE14D', '#17122B', state.device ? deviceLabel(state.device) : HERE.card, v.pcText, { text: 'замер времени воспроизведения' }, o) +
   statCard('#6F50FF', '#fff', 'История аккаунта', v.otherText, { text: 'оценка, во «Всего» не входит' }, o) +
   statCard('var(--panel)', '#fff', esc(v.c4Label), esc(v.c4Value), { text: esc(v.c4Sub), style: 'color:' + C4COL[v.c4Col] }, o);
 
@@ -341,6 +351,7 @@ const H2 = (fs, text) => `<h2 style="margin:0;font-family:'Unbounded',sans-serif
 /* ===================== Живые данные: что играет, аккаунт ===================== */
 const isLoggedIn = (st) => !!(st.status && st.status.account.logged_in);
 const nowPlaying = (st) => {
+  if (st.device) return { text: 'Статистика: ' + deviceLabel(st.device), dot: 'var(--tx2)' };
   if (st.error) return { text: st.error, dot: '#FF7B7B' };
   const n = st.status && st.status.now;
   const sound = IN_APP && st.status && st.status.phone_sound;
@@ -399,15 +410,34 @@ function autostartSection(st, o) {
     P(o, 'Минуты на ПК считаются, только пока MinutTreker запущен, поэтому автозапуск лучше включить.'));
 }
 
+const deviceLabel = (id) => (id.startsWith('phone-') ? 'Телефон' : 'Компьютер') + ' · ' + id.slice(-6);
+function deviceBar(st) {
+  const c = st.status && st.status.cloud;
+  if (!c) return '';
+  const ids = (c.devices || []).filter(id => id !== c.device_id);
+  return `<label style="color:var(--tx);font-family:inherit">Устройство: <select id="device-picker" data-fid="device-picker" style="font:inherit;background:var(--card);color:var(--tx);max-width:100%"><option value="">Это устройство</option>${ids.map(id => `<option value="${esc(id)}" ${st.device === id ? 'selected' : ''}>${esc(deviceLabel(id))}</option>`).join('')}</select>${st.device ? ' — сохранённые данные после последнего обмена' : ''}</label>`;
+}
+function cloudSection(st, o) {
+  const c = (st.status && st.status.cloud) || {};
+  const setup = IN_APP ? BTN(o, 'cloud-config', 'Подключить хранилище', 'track')
+    : `<label>Адрес сервера <input id="cloud-url" type="url" autocomplete="off" placeholder="https://…" value="${esc(c.url || '')}"></label><label>Ключ <input id="cloud-key" type="password" autocomplete="new-password" placeholder="Ключ синхронизации"></label>${BTN(o, 'cloud-config', 'Сохранить', 'track')}`;
+  return SEC(o, H2(o.h2, 'Статистика устройств') +
+    P(o, 'Замеры сохраняются без интернета. Укажите одинаковые адрес и ключ хранилища на телефоне и ПК. Автоматический обмен — примерно раз в минуту, пока приложение работает; в фоне Android может откладывать отправку.') +
+    P(o, c.syncing ? 'Идёт обмен…' : c.error ? esc(c.error) : c.last_sync ? 'Последний обмен: ' + ago(c.last_sync) : 'Обмен ещё не выполнялся.') +
+    setup + `<div>${BTN(o, 'cloud-sync', 'Обновить устройства')}</div>` + (st.error ? P(o, esc(st.error)) : ''));
+}
+
 function phoneAccessSection(st, o) {
   const s = (st.status && st.status.phone_sound) || {};
   const tracksOn = !!(st.status && st.status.phone_access);
   // 1) По звуку — работает без особых разрешений.
   let sound = CHECK('phone-sound', s.enabled, 'Считать, пока на телефоне играет музыка') +
-    P(o, 'MinutTreker раз в 2 секунды проверяет, звучит ли музыка. Видео и подкасты не считаются, но и другие ' +
-      'музыкальные приложения, кроме Яндекс Музыки, попадут в счёт. В шторке будет уведомление «MinutTreker считает минуты».');
-  if (s.enabled && tracksOn) sound += P(o, 'Сейчас считает точный учёт по трекам — по звуку пауза, чтобы не считать дважды.');
-  else if (s.enabled) sound += P(o, s.running ? (s.playing ? 'Работает: сейчас играет музыка.' : 'Работает: сейчас тихо.') : 'Запускается…');
+    P(o, 'MinutTreker проверяет воспроизведение музыки. Запасной режим может учитывать другие приложения и видео с неизвестным типом звука. В шторке будет уведомление «MinutTreker считает минуты».');
+  if (s.enabled && s.recording_track) sound += P(o, 'Сейчас считаю трек Яндекс Музыки.');
+  else if (s.enabled) sound += P(o, s.running ? (s.playing ? 'Работает: сейчас играет музыка.' : 'Работает: воспроизведение музыки не обнаружено.') : 'Служба не запущена. Выключите и снова включите подсчёт.');
+  if (s.error) sound += P(o, esc(s.error));
+  if (s.last_check) sound += P(o, 'Последняя проверка воспроизведения: ' + ago(s.last_check) + '.');
+  if (s.last_save) sound += P(o, 'Последнее сохранение замера по звуку: ' + ago(s.last_save) + '.');
   if (s.enabled && !s.battery_ok) {
     sound += P(o, 'Чтобы Xiaomi не останавливал подсчёт в фоне: разрешите работу без ограничений и включите ' +
       '«Автозапуск» (Настройки → Приложения → MinutTreker).') + `<div>${BTN(o, 'battery', 'Разрешить работу в фоне')}</div>`;
@@ -415,7 +445,7 @@ function phoneAccessSection(st, o) {
   // 2) По трекам Яндекс Музыки — нужен доступ к уведомлениям (на телефонах из файла часто закрыт).
   let tracks;
   if (tracksOn) {
-    tracks = P(o, '<strong style="color:var(--tx)">По трекам:</strong> доступ к уведомлениям есть — считаю по трекам Яндекс Музыки, с названиями.');
+    tracks = P(o, '<strong style="color:var(--tx)">По трекам:</strong> доступ к уведомлениям есть. ' + (s.listener_connected ? 'Служба подключена.' : 'Служба пока не подключена к Android.') + ' Названия доступны, когда Яндекс Музыка передаёт данные трека.');
   } else {
     const step = (n, html) => P(o, `<strong style="color:var(--tx)">${n}.</strong> ${html}`);
     tracks = P(o, '<strong style="color:var(--tx)">Ещё точнее — по трекам Яндекс Музыки</strong> (необязательно): нужен доступ к уведомлениям, сами уведомления не читаются.') +

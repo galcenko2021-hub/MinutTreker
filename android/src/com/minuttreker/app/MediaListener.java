@@ -23,6 +23,8 @@ public final class MediaListener extends NotificationListenerService {
     private static final long FLUSH_MS = 15_000;  // как часто сохранять растущий отрезок
     /** Доступ к уведомлениям есть и сервис подключён — учёт по звуку (MusicWatch) тогда молчит. */
     static volatile boolean connected;
+    // Подавляем запасной счётчик только когда действительно записываем трек.
+    static volatile boolean recordingTrack;
 
     private MediaSessionManager sessions;
     private Backend backend;
@@ -33,7 +35,9 @@ public final class MediaListener extends NotificationListenerService {
     private final Runnable flusher = new Runnable() {
         @Override
         public void run() {
+            refresh(); // перечитываем состояние: пропущенное событие паузы не добавляет часы
             backend.recorder.flush(Backend.now());
+            handler.removeCallbacks(this);
             handler.postDelayed(this, FLUSH_MS);
         }
     };
@@ -51,7 +55,12 @@ public final class MediaListener extends NotificationListenerService {
 
         @Override
         public void onSessionDestroyed() {
-            refresh();
+            try {
+                attach(sessions.getActiveSessions(new ComponentName(MediaListener.this, MediaListener.class)));
+            } catch (RuntimeException e) {
+                backend.resetTrack(Backend.now());
+                recordingTrack = false;
+            }
         }
     };
 
@@ -59,14 +68,17 @@ public final class MediaListener extends NotificationListenerService {
     public void onListenerConnected() {
         CrashLog.install(this);
         backend = Backend.get(this);
+        if (handler != null) handler.removeCallbacks(flusher);
         handler = new Handler(Looper.getMainLooper());
-        connected = true;
         sessions = getSystemService(MediaSessionManager.class);
         ComponentName me = new ComponentName(this, MediaListener.class);
         try {
             sessions.addOnActiveSessionsChangedListener(onSessions, me);
             attach(sessions.getActiveSessions(me));
+            connected = true;
         } catch (SecurityException e) {
+            connected = false;
+            recordingTrack = false;
             Log.w("MinutTreker", "Нет доступа к медиа-сессиям", e);
         }
     }
@@ -74,11 +86,14 @@ public final class MediaListener extends NotificationListenerService {
     @Override
     public void onListenerDisconnected() {
         connected = false;
+        recordingTrack = false;
         if (sessions != null) sessions.removeOnActiveSessionsChangedListener(onSessions);
         detach();
-        backend.recorder.reset(Backend.now());
-        backend.setNow("closed", "", "");
-        handler.removeCallbacks(flusher);
+        if (backend != null) {
+            backend.resetTrack(Backend.now());
+            backend.setNow("closed", "", "");
+        }
+        if (handler != null) handler.removeCallbacks(flusher);
     }
 
     private void attach(List<MediaController> active) {
@@ -104,6 +119,8 @@ public final class MediaListener extends NotificationListenerService {
         try {
             update();
         } catch (Throwable e) {
+            recordingTrack = false;
+            if (backend != null) backend.resetTrack(Backend.now());
             CrashLog.record("Учёт на телефоне", e);
         }
     }
@@ -118,7 +135,8 @@ public final class MediaListener extends NotificationListenerService {
         }
         MediaController c = playing != null ? playing : any;
         if (c == null) {
-            backend.recorder.reset(now);
+            recordingTrack = false;
+            backend.resetTrack(now);
             backend.setNow("closed", "", "");
             handler.removeCallbacks(flusher);
             return;
@@ -129,7 +147,7 @@ public final class MediaListener extends NotificationListenerService {
         String artist = md == null || md.getString(MediaMetadata.METADATA_KEY_ARTIST) == null
                 ? "" : md.getString(MediaMetadata.METADATA_KEY_ARTIST).trim();
         boolean isPlaying = playing != null;
-        backend.recorder.observe(isPlaying, title, artist, now);
+        backend.observeTrack(isPlaying, title, artist, now);
         backend.setNow(isPlaying ? "playing" : title.isEmpty() ? "closed" : "paused", title, artist);
         handler.removeCallbacks(flusher);
         if (isPlaying) handler.postDelayed(flusher, FLUSH_MS);
