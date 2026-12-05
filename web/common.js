@@ -235,6 +235,8 @@ function createApp(root, cfg, template) {
     else if (a === 'app-info') { api('app-info', {}).catch(() => {}); return; }
     else if (a === 'battery') { api('battery', {}).catch(() => {}); return; }
     else if (a === 'cloud-sync') { api('cloud/sync', {}).then(loadStatus).then(loadStats).catch(() => {}); return; }
+    else if (a === 'updates-check') { api('updates/check', {}).then(loadStatus).catch(() => {}); return; }
+    else if (a === 'updates-open') { api('updates/open', {}).catch(() => {}); return; }
     else if (a === 'cloud-config') {
       if (IN_APP && window.MinutAndroid) { MinutAndroid.configureCloud(); return; }
       const url = document.getElementById('cloud-url').value.trim();
@@ -425,6 +427,16 @@ function cloudSection(st, o) {
     P(o, 'Замеры сохраняются без интернета. Укажите одинаковые адрес и ключ хранилища на телефоне и ПК. Автоматический обмен — примерно раз в минуту, пока приложение работает; в фоне Android может откладывать отправку.') +
     P(o, c.syncing ? 'Идёт обмен…' : c.error ? esc(c.error) : c.last_sync ? 'Последний обмен: ' + ago(c.last_sync) : 'Обмен ещё не выполнялся.') +
     setup + `<div>${BTN(o, 'cloud-sync', 'Обновить устройства')}</div>` + (st.error ? P(o, esc(st.error)) : ''));
+}
+
+function updatesSection(st, o) {
+  const u = (st.status && st.status.updates) || {};
+  const busy = u.state === 'checking' || u.state === 'downloading';
+  const button = busy ? P(o, u.state === 'downloading' ? 'Скачивание: ' + (u.percent || 0) + '%' : 'Проверяю…')
+    : BTN(o, 'updates-check', 'Проверить обновления');
+  return SEC(o, H2(o.h2, 'Обновление приложения') + P(o, 'Версия ' + esc(u.current || '—') + '. Новая версия скачивается автоматически после проверки. Предварительные выпуски тоже учитываются.') +
+    (u.message ? P(o, esc(u.message)) : '') + button +
+    (u.ready ? `<div>${BTN(o, 'updates-open', IN_APP ? 'Установить обновление' : 'Открыть папку с обновлением', 'track')}</div>` : ''));
 }
 
 function phoneAccessSection(st, o) {

@@ -29,7 +29,7 @@ function modal(st) {
   const login = st.settings === 'login';
   const body = login
     ? loginSections(st, SEC_O)
-    : accountSection(st, SEC_O) + cloudSection(st, SEC_O) + autostartSection(st, SEC_O) + lanSection(st, SEC_O) +
+    : updatesSection(st, SEC_O) + accountSection(st, SEC_O) + cloudSection(st, SEC_O) + autostartSection(st, SEC_O) + lanSection(st, SEC_O) +
       SEC(SEC_O, H2(17, 'Как считаются минуты') + HOWTO(15, 'На этом ПК'));
   const L = st.login || {};
   const left = login

@@ -146,6 +146,8 @@ class Backend:
         self.login = LoginFlow(on_success=self._after_login)
         from .cloud import Cloud
         self.cloud = Cloud(storage)
+        from .updates import Updater
+        self.updates = Updater()
 
     # --- чтение -------------------------------------------------------------
 
@@ -175,6 +177,7 @@ class Backend:
             "lan": {"enabled": bool(settings["lan_enabled"]), "url": self.web.lan_url() if self.web else ""},
             "today_min": self.storage.day_total(date.today()) / 60,
             "cloud": self.cloud.snapshot(),
+            "updates": self.updates.snapshot(),
         }
 
     # --- действия -----------------------------------------------------------

@@ -35,6 +35,11 @@ final class Api {
                     return json(200, "{\"started\":" + b.sync() + "}");
                 case "POST cloud/sync":
                     return json(200, "{\"started\":" + b.cloud.start(true) + "}");
+                case "POST updates/check":
+                    return json(200, "{\"started\":" + b.updates.start() + "}");
+                case "POST updates/open":
+                    b.updates.install();
+                    return json(200, "{\"ok\":true}");
                 case "POST phone-access":
                     b.openPhoneAccess();
                     return json(200, "{\"ok\":true}");

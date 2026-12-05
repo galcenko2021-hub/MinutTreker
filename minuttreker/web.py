@@ -33,7 +33,7 @@ PAGES = {
     "/common.js": ("common.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
-PC_ONLY = {"autostart", "lan", "open-data-folder", "lan/qr.svg", "cloud/config"}
+PC_ONLY = {"autostart", "lan", "open-data-folder", "lan/qr.svg", "cloud/config", "updates/check", "updates/open"}
 MAX_BODY = 16 * 1024
 
 
@@ -190,6 +190,11 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if route == "cloud/config":
                 backend.cloud.configure(body.get('url', ''), body.get('token', ''))
+                return self._json({'ok': True})
+            if route == "updates/check":
+                return self._json({'started': backend.updates.start()})
+            if route == "updates/open":
+                backend.updates.open_folder()
                 return self._json({'ok': True})
             if route == "cloud/sync":
                 return self._json({'started': backend.cloud.start(force=True)})

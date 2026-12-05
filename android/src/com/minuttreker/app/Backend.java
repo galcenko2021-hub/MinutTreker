@@ -38,6 +38,7 @@ final class Backend {
     final Context ctx;
     final Db db;
     final Cloud cloud;
+    final Updates updates;
     final Recorder recorder;  // по трекам Яндекс Музыки (доступ к уведомлениям)
     final Recorder soundRecorder;  // по звуку музыки (без разрешений)
     final LoginFlow login = new LoginFlow();
@@ -75,6 +76,7 @@ final class Backend {
         prefs = ctx.getSharedPreferences("minuttreker", Context.MODE_PRIVATE);
         db.accountUid = prefs.getString("uid", "");
         cloud = new Cloud(ctx, db);
+        updates = new Updates(ctx);
     }
 
     // --- чтение для API --------------------------------------------------------
@@ -134,6 +136,7 @@ final class Backend {
         out.put("phone_access", phoneAccess());
         out.put("phone_sound", sound);
         out.put("cloud", cloud.snapshot());
+        out.put("updates", updates.snapshot());
         return Json.write(out);
     }
 

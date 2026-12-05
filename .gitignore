@@ -14,6 +14,11 @@ android/keystore/
 .build-tools/
 .env
 **/.env
+.env.*
+!.env.example
+secrets.json
+credentials.json
+settings.local.json
 *.db
 *.db-shm
 *.db-wal
