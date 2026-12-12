@@ -71,22 +71,41 @@ public final class MusicWatch extends Service {
     public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
-        backend = Backend.get(this);
-        audio = getSystemService(AudioManager.class);
-        PowerManager pm = getSystemService(PowerManager.class);
-        playbackLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MinutTreker:counting");
-        playbackLock.setReferenceCounted(false);
-        handler = new Handler(Looper.getMainLooper());
-        startInForeground();
-        running = true;
-        try { audio.registerAudioPlaybackCallback(playbackChanges, handler); }
-        catch (RuntimeException e) { lastError = "Нет событий звука; используется периодическая проверка"; }
-        handler.post(tick);
+        // Android отсчитывает срок с startForegroundService, включая холодный старт процесса.
+        // Уведомление должно появиться до базы, синхронизации и остальных зависимостей.
+        try { startInForeground(); }
+        catch (RuntimeException e) {
+            lastError = "Android отклонил запуск службы: " + e.getClass().getSimpleName();
+            StartupLog.event(this, lastError);
+            CrashLog.record("Запуск службы с уведомлением", e);
+            stopSelf();
+            return;
+        }
+        StartupLog.event(this, "Служба запущена с уведомлением");
+        try {
+            backend = Backend.get(this);
+            audio = getSystemService(AudioManager.class);
+            PowerManager pm = getSystemService(PowerManager.class);
+            playbackLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MinutTreker:counting");
+            playbackLock.setReferenceCounted(false);
+            handler = new Handler(Looper.getMainLooper());
+            try { audio.registerAudioPlaybackCallback(playbackChanges, handler); }
+            catch (RuntimeException e) { lastError = "Нет событий звука; используется периодическая проверка"; }
+            running = true;
+            handler.post(tick);
+        } catch (RuntimeException e) {
+            running = false;
+            lastError = "Ошибка подготовки счётчика: " + e.getClass().getSimpleName();
+            StartupLog.event(this, lastError);
+            CrashLog.record("Подготовка счётчика", e);
+            stopSelf();
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (!backend.soundEnabled()) {
+        if (intent == null) StartupLog.event(this, "Android восстановил службу после остановки процесса");
+        if (!running || backend == null || !backend.soundEnabled()) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -95,13 +114,22 @@ public final class MusicWatch extends Service {
 
     @Override
     public void onDestroy() {
-        handler.removeCallbacks(tick);
-        audio.unregisterAudioPlaybackCallback(playbackChanges);
-        if (playbackLock.isHeld()) playbackLock.release();
-        if (lastOn > 0) backend.soundRecorder.close(lastOn);
         running = false;
         playing = false;
+        if (handler != null) handler.removeCallbacks(tick);
+        if (audio != null) {
+            try { audio.unregisterAudioPlaybackCallback(playbackChanges); }
+            catch (RuntimeException ignored) { /* Регистрация могла не завершиться. */ }
+        }
+        if (playbackLock != null && playbackLock.isHeld()) playbackLock.release();
+        if (lastOn > 0 && backend != null) backend.soundRecorder.close(lastOn);
+        StartupLog.event(this, "Служба остановлена");
         super.onDestroy();
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        StartupLog.event(this, "Окно убрано из недавних приложений");
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

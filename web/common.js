@@ -450,6 +450,7 @@ function phoneAccessSection(st, o) {
   if (s.error) sound += P(o, esc(s.error));
   if (s.last_check) sound += P(o, 'Последняя проверка воспроизведения: ' + ago(s.last_check) + '.');
   if (s.last_save) sound += P(o, 'Последнее сохранение замера по звуку: ' + ago(s.last_save) + '.');
+  if (s.startup_report) sound += `<details><summary>Журнал запуска счётчика</summary>${P(o, esc(s.startup_report).replace(/\n/g, '<br>'))}</details>`;
   if (s.enabled && !s.battery_ok) {
     sound += P(o, 'Чтобы Xiaomi не останавливал подсчёт в фоне: разрешите работу без ограничений и включите ' +
       '«Автозапуск» (Настройки → Приложения → MinutTreker).') + `<div>${BTN(o, 'battery', 'Разрешить работу в фоне')}</div>`;

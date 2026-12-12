@@ -68,6 +68,17 @@ public final class MediaListener extends NotificationListenerService {
     public void onListenerConnected() {
         CrashLog.install(this);
         backend = Backend.get(this);
+        // Android может переподключить слушатель независимо от BOOT_COMPLETED.
+        // Фоновый старт разрешён при снятой оптимизации батареи; без этого не пытаемся обходить запрет.
+        if (backend.soundEnabled() && !MusicWatch.running && backend.batteryUnrestricted()) {
+            try {
+                StartupLog.event(this, "Восстановление службы при подключении Android к медиа-сессиям");
+                MusicWatch.start(this);
+            } catch (RuntimeException e) {
+                StartupLog.event(this, "Ошибка восстановления: " + e.getClass().getSimpleName());
+                CrashLog.record("Восстановление через медиа-сессии", e);
+            }
+        }
         if (handler != null) handler.removeCallbacks(flusher);
         handler = new Handler(Looper.getMainLooper());
         sessions = getSystemService(MediaSessionManager.class);

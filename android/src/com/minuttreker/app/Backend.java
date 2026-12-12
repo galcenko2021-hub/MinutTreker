@@ -114,6 +114,7 @@ final class Backend {
         sound.put("last_check", MusicWatch.lastCheck);
         sound.put("last_save", MusicWatch.lastSave);
         sound.put("error", MusicWatch.lastError);
+        sound.put("startup_report", StartupLog.report(ctx));
         sound.put("listener_connected", MediaListener.connected);
         sound.put("recording_track", MediaListener.recordingTrack);
         Map<String, Object> account = new LinkedHashMap<>();

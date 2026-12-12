@@ -37,6 +37,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         CrashLog.install(this);
+        StartupLog.previousExit(this);
+        StartupLog.event(this, "Открыто приложение");
         backend = Backend.get(this);
         applyBars(false);
 
@@ -139,6 +141,14 @@ public final class MainActivity extends Activity {
         web.onResume();
         backend.syncIfOlder(20 * 60);  // история старше 20 минут — подтягиваем свежую
         backend.cloud.start(false);
+        // Возвращение в уже открытое окно не вызывает onCreate: восстанавливаем службу и здесь.
+        if (backend.soundEnabled() && !MusicWatch.running) {
+            try { MusicWatch.start(this); }
+            catch (RuntimeException e) {
+                StartupLog.event(this, "Ошибка запуска из окна: " + e.getClass().getSimpleName());
+                CrashLog.record("Восстановление счётчика из окна", e);
+            }
+        }
     }
 
     @Override
