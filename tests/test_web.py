@@ -50,7 +50,8 @@ class StatsPayloadTest(TempEnv):
         self.assertEqual(day["nav_label"], "Вторник, 20 октября")
         self.assertEqual((day["prev"], day["next"]), ("2026-10-19", "2026-10-21"))
         self.assertTrue(day["show_today"])
-        self.assertEqual(day["tracks"][0], {"name": "Song A", "artist": "Artist 1", "min": 10.0, "cover": ""})
+        self.assertEqual(day["tracks"][0], {"name": "Song A", "artist": "Artist 1", "min": 10.0,
+                                           "plays": 1, "estimated_plays": False, "cover": ""})
         self.assertEqual(cover_url("avatars.yandex.net/get-music-content/1/a/%%"),
                          "https://avatars.yandex.net/get-music-content/1/a/200x200")
 

@@ -59,7 +59,8 @@ def stats_payload(storage: Storage, period: str, anchor: date | None, today: dat
         "prev_total": st.prev_total_s / 60,
         "days_elapsed": st.days_elapsed,
         "buckets": buckets,
-        "tracks": [{"name": t.name, "artist": t.sub, "min": t.seconds / 60, "cover": cover_url(t.cover)}
+        "tracks": [{"name": t.name, "artist": t.sub, "min": t.seconds / 60,
+                    "plays": t.plays, "estimated_plays": t.estimated_plays, "cover": cover_url(t.cover)}
                    for t in st.top_tracks[:TOP_N]],
         "artists": [{"name": a.name, "min": a.seconds / 60, "cover": cover_url(a.cover)}
                     for a in st.top_artists[:TOP_N]],

@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
  * Без android.*, чтобы проверять на обычной JVM против Python-версии.
  *
  * Источники: точные отрезки прослушивания на телефоне и история аккаунта Яндекса
- * (по дням, без времени — оценка по длине трека). Трек, сыгранный на телефоне,
- * берётся из точного замера, а не из оценки.
+ * (по дням, без времени — оценка по длине трека). В топе при совпадении
+ * трек берётся из точного замера. В карточку истории входят все записи.
  */
 final class Stats {
     static final int MIN_PLAY_S = 30;
@@ -140,17 +140,24 @@ final class Stats {
         final double[] hours = new double[24];
     }
 
+    private static final class TrackTotal {
+        double seconds;
+        int plays;
+        boolean estimatedPlays;
+    }
+
     private static double ts(LocalDate d, ZoneId zone) {
         return d.atStartOfDay(zone).toEpochSecond();
     }
 
     /** Минуты по дням периода [start, end); по пути копит секунды треков в tracks («название\u0001исполнитель»). */
     static Map<LocalDate, Day> collect(Source src, LocalDate start, LocalDate end, ZoneId zone,
-                                       Map<String, Double> tracks) {
+                                       Map<String, TrackTotal> tracks) {
         double t0 = ts(start, zone), t1 = ts(end, zone);
         Map<LocalDate, Day> days = new HashMap<>();
         Map<LocalDate, Set<String>> exactTitles = new HashMap<>();
         Map<String, Double> playSecs = new LinkedHashMap<>();
+        Map<Long, Map<String, Double>> trackPlaySecs = new HashMap<>();
 
         for (Segment seg : src.segments(t0, t1)) {
             double s = Math.max(seg.start, t0), e = Math.min(seg.end, t1);
@@ -167,7 +174,11 @@ final class Stats {
                 if (!seg.title.isEmpty()) {
                     playSecs.merge(d + "\u0001" + seg.playId, chunk, Double::sum);
                     exactTitles.computeIfAbsent(d, k -> new HashSet<>()).add(norm(seg.title));
-                    if (tracks != null) tracks.merge(seg.title + "\u0001" + seg.artist, chunk, Double::sum);
+                    if (tracks != null) {
+                        String track = seg.title + "\u0001" + seg.artist;
+                        tracks.computeIfAbsent(track, k -> new TrackTotal()).seconds += chunk;
+                        trackPlaySecs.computeIfAbsent(seg.playId, k -> new HashMap<>()).merge(track, chunk, Double::sum);
+                    }
                 }
                 s += chunk;
             }
@@ -177,13 +188,24 @@ final class Stats {
                 days.get(LocalDate.parse(e.getKey().substring(0, e.getKey().indexOf('\u0001')))).plays++;
             }
         }
+        if (tracks != null) {
+            for (Map<String, Double> byTrack : trackPlaySecs.values()) {
+                for (Map.Entry<String, Double> e : byTrack.entrySet()) {
+                    if (e.getValue() >= MIN_PLAY_S) tracks.get(e.getKey()).plays++;
+                }
+            }
+        }
         // История аккаунта — отдельная оценка: во «Всего» и в число треков не входит.
         for (Play p : src.plays(start, end)) {
-            Set<String> exact = exactTitles.get(p.day);
-            if (exact != null && exact.contains(norm(p.title))) continue;  // уже посчитан точно
             Day day = days.computeIfAbsent(p.day, k -> new Day());
             day.acc += p.durationS;
-            if (tracks != null) tracks.merge(p.title + "\u0001" + p.artist, p.durationS, Double::sum);
+            Set<String> exact = exactTitles.get(p.day);
+            if (tracks != null && (exact == null || !exact.contains(norm(p.title)))) {
+                TrackTotal total = tracks.computeIfAbsent(p.title + "\u0001" + p.artist, k -> new TrackTotal());
+                total.seconds += p.durationS;
+                total.plays++;
+                total.estimatedPlays = true;
+            }
         }
         return days;
     }
@@ -195,7 +217,7 @@ final class Stats {
         if (anchor == null || anchor.isAfter(today)) anchor = today;
         LocalDate[] b = bounds(period, anchor);
         LocalDate start = b[0], end = b[1];
-        Map<String, Double> tracks = new LinkedHashMap<>();
+        Map<String, TrackTotal> tracks = new LinkedHashMap<>();
         Map<LocalDate, Day> days = collect(src, start, end, zone, tracks);
 
         double pc = 0, acc = 0;
@@ -241,22 +263,24 @@ final class Stats {
 
         Map<String, String> covers = src.trackCovers();
         Map<String, String> artistCovers = src.artistCovers();
-        List<Map.Entry<String, Double>> ranked = new ArrayList<>(tracks.entrySet());
-        ranked.sort((x, y) -> Double.compare(y.getValue(), x.getValue()));  // сортировка устойчивая, как в Python
+        List<Map.Entry<String, TrackTotal>> ranked = new ArrayList<>(tracks.entrySet());
+        ranked.sort((x, y) -> Double.compare(y.getValue().seconds, x.getValue().seconds));  // как в Python
         List<Object> topTracks = new ArrayList<>();
         Map<String, Double> artists = new LinkedHashMap<>();
-        for (Map.Entry<String, Double> e : tracks.entrySet()) {
+        for (Map.Entry<String, TrackTotal> e : tracks.entrySet()) {
             String artist = e.getKey().substring(e.getKey().indexOf('\u0001') + 1);
             for (String name : artist.split(",")) {
-                if (!name.trim().isEmpty()) artists.merge(name.trim(), e.getValue(), Double::sum);
+                if (!name.trim().isEmpty()) artists.merge(name.trim(), e.getValue().seconds, Double::sum);
             }
         }
-        for (Map.Entry<String, Double> e : ranked.subList(0, Math.min(TOP_N, ranked.size()))) {
+        for (Map.Entry<String, TrackTotal> e : ranked.subList(0, Math.min(TOP_N, ranked.size()))) {
             String[] parts = e.getKey().split("\u0001", -1);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("name", parts[0]);
             m.put("artist", parts[1]);
-            m.put("min", e.getValue() / 60);
+            m.put("min", e.getValue().seconds / 60);
+            m.put("plays", e.getValue().plays);
+            m.put("estimated_plays", e.getValue().estimatedPlays);
             m.put("cover", coverUrl(covers.get(norm(parts[0]))));
             topTracks.add(m);
         }

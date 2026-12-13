@@ -17,6 +17,10 @@ const NO_LINK = IN_APP
 
 const pad2 = (n) => (n < 10 ? '0' : '') + n;
 const fmt = (m) => { m = Math.round(m); const h = Math.floor(m / 60); const r = m % 60; return h > 0 ? h + ' ч ' + pad2(r) + ' мин' : r + ' мин'; };
+function fmtPlays(n, estimated) {
+  const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
+  return (estimated ? '≈ ' : '') + n + (few ? ' раза' : ' раз');
+}
 const plTracks = (n) => { const a = n % 100, b = n % 10; if (a >= 11 && a <= 14) return 'треков'; if (b === 1) return 'трек'; if (b >= 2 && b <= 4) return 'трека'; return 'треков'; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -54,14 +58,14 @@ async function api(path, body) {
 function getView(st, cfg) {
   const s = st.data, period = s.period;
   const items = s.buckets.map((b, i) => {
-    const tot = b.pc + b.other;
     let lbl;
     if (period === 'day') lbl = i % 3 === 0 ? String(i) : '';
     else if (period === 'week') lbl = WD[i];
     else { const d = i + 1; lbl = cfg.sparse ? ((d === 1 || d % 5 === 0 || b.current) ? String(d) : '') : String(d); }
-    return { pc: b.pc, other: b.other, lbl, bold: b.current, date: period !== 'day' && tot > 0 ? b.date : null, aria: b.title + ', ' + (tot > 0 ? fmt(tot) : 'нет данных') };
+    return { pc: b.pc, lbl, bold: b.current, date: period !== 'day' && (b.pc > 0 || b.other > 0) ? b.date : null,
+      aria: b.title + ', ' + (b.pc > 0 ? fmt(b.pc) : 'нет замеров') };
   });
-  const mx = Math.max(0, ...items.map((x) => x.pc + x.other));
+  const mx = Math.max(0, ...items.map((x) => x.pc));
   let step, yMax;
   if (period === 'day') { step = mx > 40 ? 15 : 10; yMax = Math.max(40, Math.ceil(mx / step) * step); }
   else { step = mx > 360 ? 120 : 60; yMax = Math.max(180, Math.ceil(mx / step) * step); }
@@ -78,7 +82,9 @@ function getView(st, cfg) {
   const lead = s.tracks.length ? s.tracks[0].min : 1;
   const tracks = s.tracks.map((x) => {
     const c = hash(x.name) % 4;
-    return { name: x.name, artist: x.artist, minText: fmt(x.min), cover: c, img: x.cover, barW: Math.round(x.min / lead * 100), color: COV_COLORS[c] };
+    return { name: x.name, artist: x.artist, minText: fmt(x.min),
+      playsText: Number.isInteger(x.plays) ? fmtPlays(x.plays, x.estimated_plays) : '',
+      cover: c, img: x.cover, barW: Math.round(x.min / lead * 100), color: COV_COLORS[c] };
   });
   const aLead = s.artists.length ? s.artists[0].min : 1;
   const artists = s.artists.map((x) => {
@@ -101,7 +107,7 @@ function getView(st, cfg) {
     c4Value = fmt(total / s.days_elapsed);
     c4Sub = (period === 'week' ? 'прошлая неделя: ' : 'прошлый месяц: ') + fmt(s.prev_total);
   }
-  const historyNote = otT >= 0.5 ? ' История аккаунта Яндекса добавляет ещё ≈ ' + fmt(otT) + ' — это оценка, во «Всего» она не входит.' : '';
+  const historyNote = otT >= 0.5 ? ' По сохранённой истории Яндекса ≈ ' + fmt(otT) + '. Эта оценка показывается отдельно.' : '';
   const hint = period === 'day'
     ? 'На графике — точные минуты.' + historyNote
     : 'Нажмите на столбик, чтобы открыть этот день.' + historyNote;
@@ -329,7 +335,10 @@ const tracksHtml = (v, o) => v.tracks.map((t) =>
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">
         <div style="display:flex;flex-direction:column;min-width:0"><span style="font-size:${o.f1}px;font-weight:800">${esc(t.name)}</span><span style="font-size:13px;font-weight:500;color:var(--tx2)">${esc(t.artist)}</span></div>
-        <span style="font-size:${o.f2}px;font-weight:800;white-space:nowrap">${t.minText}</span>
+        <div style="display:flex;flex-direction:column;text-align:right;white-space:nowrap">
+          <span style="font-size:${o.f2}px;font-weight:800">${t.minText}</span>
+          ${t.playsText ? `<span style="font-size:13px;font-weight:500;color:var(--tx2)">${t.playsText}</span>` : ''}
+        </div>
       </div>
       <div style="height:8px;border-radius:4px;background:var(--track)"><div style="height:100%;border-radius:4px;width:${t.barW}%;background:${t.color}"></div></div>
     </div></li>`).join('') || EMPTY_LIST(o);

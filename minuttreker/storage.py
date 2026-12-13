@@ -98,6 +98,15 @@ class TopItem:
     sub: str
     seconds: float
     cover: str = ""  # avatars.yandex.net/...%% — %% заменяется на размер картинки
+    plays: int = 0
+    estimated_plays: bool = False
+
+
+@dataclass
+class _TrackTotal:
+    seconds: float = 0.0
+    plays: int = 0
+    estimated_plays: bool = False
 
 
 @dataclass
@@ -341,7 +350,8 @@ class Storage:
                                     title=title, artist=artist, source=f'{kind}:{play}'))
         return out
 
-    def _collect(self, start: date, end: date, tracks: dict | None = None) -> dict[date, _Day]:
+    def _collect(self, start: date, end: date,
+                 tracks: dict[tuple[str, str], _TrackTotal] | None = None) -> dict[date, _Day]:
         """Считает минуты по дням периода [start, end); по пути копит топ треков в tracks."""
         t0, t1 = _ts(start), _ts(end)
         with self._lock:
@@ -364,6 +374,7 @@ class Storage:
         days: dict[date, _Day] = defaultdict(_Day)
         pc_titles: dict[date, set[str]] = defaultdict(set)
         play_secs: dict[tuple[date, str, int], float] = defaultdict(float)
+        track_play_secs: dict[tuple[str, int, str, str], float] = defaultdict(float)
         acc_rows = [(date.fromisoformat(day_str), title, artist, dur) for day_str, title, artist, dur in acc]
         known: dict[tuple[date, str], tuple[str, str]] = {}  # (день, хэш названия) → трек из истории
         for d, title, artist, _ in acc_rows:
@@ -378,7 +389,8 @@ class Storage:
             play_secs[(dt.date(), *play)] += chunk
             pc_titles[dt.date()].add(_norm(title))
             if tracks is not None:
-                tracks[(title, artist)] += chunk
+                tracks.setdefault((title, artist), _TrackTotal()).seconds += chunk
+                track_play_secs[(*play, title, artist)] += chunk
 
         for play_id, s, e, title, artist in segs:
             for dt, chunk in _hour_chunks(max(s, t0), min(e, t1)):
@@ -394,21 +406,28 @@ class Storage:
             if secs >= MIN_PLAY_S:
                 days[d].plays += 1
 
+        if tracks is not None:
+            for (_, _, title, artist), secs in track_play_secs.items():
+                if secs >= MIN_PLAY_S:
+                    tracks[(title, artist)].plays += 1
+
         # История аккаунта — отдельная оценка: во «Всего» и в число треков не входит,
         # потому что Яндекс пишет туда и прослушивания с чужих устройств на этом аккаунте.
         for d, title, artist, duration_s in acc_rows:
-            if _norm(title) in pc_titles[d]:
-                continue  # уже посчитан точно на ПК
             days[d].account_s += duration_s
-            if tracks is not None:
-                tracks[(title, artist)] += duration_s
+            # В топе для совпадений оставляем точный замер, чтобы не складывать два источника.
+            if tracks is not None and _norm(title) not in pc_titles[d]:
+                total = tracks.setdefault((title, artist), _TrackTotal())
+                total.seconds += duration_s
+                total.plays += 1
+                total.estimated_plays = True
 
         return days
 
     def period_stats(self, kind: str, anchor: date, today: date | None = None) -> PeriodStats:
         today = today or date.today()
         start, end = period_bounds(kind, anchor)
-        tracks: dict[tuple[str, str], float] = defaultdict(float)
+        tracks: dict[tuple[str, str], _TrackTotal] = {}
         days = self._collect(start, end, tracks)
 
         st = PeriodStats(kind=kind, start=start, end=end, title=period_title(kind, start, end, today), buckets=[])
@@ -440,13 +459,14 @@ class Storage:
         st.prev_total_s = sum(d.pc_s for d in self._collect(prev_start, prev_end).values())
 
         covers, artist_covers = self._cover_maps()
-        ranked = sorted(tracks.items(), key=lambda kv: kv[1], reverse=True)
-        st.top_tracks = [TopItem(title, artist, secs, covers.get(_norm(title), ""))
-                         for (title, artist), secs in ranked[:7]]
+        ranked = sorted(tracks.items(), key=lambda kv: kv[1].seconds, reverse=True)
+        st.top_tracks = [TopItem(title, artist, total.seconds, covers.get(_norm(title), ""),
+                                 total.plays, total.estimated_plays)
+                         for (title, artist), total in ranked[:7]]
         artists: dict[str, float] = defaultdict(float)
-        for (_, artist), secs in tracks.items():
+        for (_, artist), total in tracks.items():
             for name in filter(None, (a.strip() for a in artist.split(","))):
-                artists[name] += secs
+                artists[name] += total.seconds
         st.top_artists = [
             TopItem(name, "", secs, artist_covers.get(name.lower(), ""))
             for name, secs in sorted(artists.items(), key=lambda kv: kv[1], reverse=True)[:7]

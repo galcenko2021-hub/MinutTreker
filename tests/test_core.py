@@ -53,11 +53,13 @@ class RecorderTest(TempStorage):
         self.assertEqual(st.plays, 2)  # пауза и сон не создают новое проигрывание
         self.assertAlmostEqual(st.buckets[12].pc_s, 198)
         self.assertEqual(st.top_tracks[0].name, "Song B")
+        self.assertEqual({t.name: (t.plays, t.estimated_plays) for t in st.top_tracks},
+                         {"Song A": (1, False), "Song B": (1, False)})
         self.assertEqual({a.name for a in st.top_artists}, {"Artist 1", "Artist 2"})
 
 
 class AccountMergeTest(TempStorage):
-    def test_account_tracks_not_double_counted(self):
+    def test_account_history_independent_of_local_playback(self):
         self.record_session()
         self.storage.add_account_plays([
             {"account_uid": "u1", "day": "2026-10-20", "track_id": "1", "context": "album:1",
@@ -77,14 +79,18 @@ class AccountMergeTest(TempStorage):
 
         day = self.storage.period_stats("day", date(2026, 10, 20), today=date(2026, 10, 24))
         self.assertAlmostEqual(day.pc_s, 198)
-        self.assertAlmostEqual(day.account_s, 180)
+        self.assertAlmostEqual(day.account_s, 200 + 180)
         self.assertEqual(day.plays, 2)  # треки из истории аккаунта в число не входят
+        top = {t.name: t for t in day.top_tracks}
+        self.assertNotIn("Song A (Remix)", top)  # в топе использован точный замер
+        self.assertEqual((top["Song A"].plays, top["Song A"].estimated_plays), (1, False))
+        self.assertEqual((top["Song C"].plays, top["Song C"].estimated_plays), (1, True))
 
         week = self.storage.period_stats("week", date(2026, 10, 22), today=date(2026, 10, 24))
         self.assertEqual(len(week.buckets), 7)
         self.assertAlmostEqual(week.total_s, 198)  # «Всего» — только точные минуты
-        self.assertAlmostEqual(week.account_s, 180 + 200)  # история — отдельно
-        self.assertAlmostEqual(week.buckets[1].pc_s + week.buckets[1].account_s, 198 + 180)  # вт
+        self.assertAlmostEqual(week.account_s, 200 + 180 + 200)  # история — отдельно
+        self.assertAlmostEqual(week.buckets[1].account_s, 200 + 180)  # вт
         self.assertAlmostEqual(week.buckets[2].account_s, 200)  # ср
         self.assertEqual(week.days_elapsed, 6)  # пн 19 – сб 24
 
@@ -115,7 +121,7 @@ class BrowserTest(TempStorage):
 
         day = self.storage.period_stats("day", date(2026, 10, 20), today=date(2026, 10, 24))
         self.assertAlmostEqual(day.pc_s, 120)  # песня из браузера — точно; фильм не засчитан
-        self.assertAlmostEqual(day.account_s, 180)  # «Song W» не посчитана второй раз оценкой
+        self.assertAlmostEqual(day.account_s, 200 + 180)  # история включает и точно замеренную «Song W»
         self.assertAlmostEqual(day.buckets[12].pc_s, 120)
         tops = {t.name: (round(t.seconds), t.cover) for t in day.top_tracks}
         self.assertEqual(tops["Song W (Remix)"], (120, "avatars.yandex.net/w/%%"))  # название и обложка — из истории
@@ -268,6 +274,7 @@ class SyncTest(TempStorage):
         self.assertAlmostEqual(st.account_s, 200 + 150 + 200)  # повтор трека посчитан
         self.assertEqual([(t.name, t.cover) for t in st.top_tracks],
                          [("One (Live)", "avatars.yandex.net/1/%%"), ("Two", "avatars.yandex.net/2/%%")])
+        self.assertEqual([(t.plays, t.estimated_plays) for t in st.top_tracks], [(2, True), (1, True)])
         self.assertEqual(st.top_artists[0].cover, "avatars.yandex.net/x/%%")
 
 
